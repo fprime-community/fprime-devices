@@ -1,4 +1,4 @@
-module Device {
+module Apio16 {
 
     @ Provides DISCI/DISCO interfaces on an APIO16 I/O Expander connected over I2C
     passive component Apio16Mgr {

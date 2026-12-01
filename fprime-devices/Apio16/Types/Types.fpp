@@ -1,4 +1,4 @@
-module Device {
+module Apio16 {
 
     @ The APIO16 has 2 ports, each with 8 pins
     constant APIO16_NUM_PINS = 16

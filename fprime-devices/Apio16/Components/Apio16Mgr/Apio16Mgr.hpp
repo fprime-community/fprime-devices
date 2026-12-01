@@ -3,14 +3,14 @@
 // \brief  hpp file for Apio16Mgr component implementation class
 // ======================================================================
 
-#ifndef Device_Apio16Mgr_HPP
-#define Device_Apio16Mgr_HPP
+#ifndef Apio16_Apio16Mgr_HPP
+#define Apio16_Apio16Mgr_HPP
 
 #include "fprime-devices/Apio16/Components/Apio16Mgr/Apio16MgrComponentAc.hpp"
 #include "Fw/Types/DirectionEnumAc.hpp"
 #include "Fw/Types/LogicEnumAc.hpp"
 
-namespace Device {
+namespace Apio16 {
 
 // Apio16 Register Types and Port values
 // This enumeration is derived from the Apio16 datasheet
@@ -74,7 +74,7 @@ class Apio16Mgr final : public Apio16MgrComponentBase {
     //! Handler implementation for inAll
     //!
     //! Port instantiation to read all input pins state
-    Device::pinState inAll_handler(FwIndexType portNum) override;
+    Apio16::pinState inAll_handler(FwIndexType portNum) override;
 
     //! Handler implementation for out
     //!
@@ -85,7 +85,7 @@ class Apio16Mgr final : public Apio16MgrComponentBase {
     //! Handler implementation for outAll
     //!
     //! Port instantiation to set all output pins state
-    void outAll_handler(FwIndexType portNum, const Device::pinState& pinState) override;
+    void outAll_handler(FwIndexType portNum, const Apio16::pinState& pinState) override;
 
     // Register States
     U8 reg_state[NUM_APIO16_REGISTERS];
@@ -98,6 +98,6 @@ class Apio16Mgr final : public Apio16MgrComponentBase {
     Apio16BusConfig m_busConfig;
 };
 
-}  // namespace Device
+}  // namespace Apio16
 
 #endif

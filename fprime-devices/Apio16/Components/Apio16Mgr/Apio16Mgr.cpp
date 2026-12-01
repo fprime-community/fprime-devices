@@ -6,7 +6,7 @@
 #include "fprime-devices/Apio16/Components/Apio16Mgr/Apio16Mgr.hpp"
 #include "fprime-devices/Apio16/Types/FppConstantsAc.hpp"
 
-namespace Device {
+namespace Apio16 {
 
 constexpr U8 APIO16_PIN_PORT1 = 8;
 constexpr U8 APIO16_PIN_MASK = 0x7;
@@ -213,8 +213,8 @@ Fw::Logic Apio16Mgr ::in_handler(FwIndexType portNum) {
     return (((read_buffer[dataIdx] & (1 << pin)) != 0) ? Fw::Logic::HIGH : Fw::Logic::LOW);
 }
 
-Device::pinState Apio16Mgr ::inAll_handler(FwIndexType portNum) {
-    Device::pinState pin_return;
+Apio16::pinState Apio16Mgr ::inAll_handler(FwIndexType portNum) {
+    Apio16::pinState pin_return;
 
     // Exit if I2c is broken
     if (!this->m_isFunctional) {
@@ -302,7 +302,7 @@ void Apio16Mgr ::out_handler(FwIndexType portNum, const Fw::Logic& pinState) {
     }
 }
 
-void Apio16Mgr ::outAll_handler(FwIndexType portNum, const Device::pinState& pinState) {
+void Apio16Mgr ::outAll_handler(FwIndexType portNum, const Apio16::pinState& pinState) {
     // Exit if I2c is broken
     if (!this->m_isFunctional) {
         return;
@@ -351,4 +351,4 @@ void Apio16Mgr ::outAll_handler(FwIndexType portNum, const Device::pinState& pin
         this->spiReadWrite_out(0, serBuffer, readBuffer);
     }
 }
-}  // namespace Device
+}  // namespace Apio16

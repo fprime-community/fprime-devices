@@ -1,4 +1,4 @@
-module Device {
+module Apio16 {
 
     @ Port to configure single pin direction
     port Apio16Config(dir : Fw.Direction)
