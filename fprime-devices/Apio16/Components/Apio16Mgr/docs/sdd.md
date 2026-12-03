@@ -1,6 +1,6 @@
 # Device::Apio16Mgr
 
-The Apio16Mgr device component provides a set of ports and port instantiations that configure and interact with the expanded input/output pins provided by the Apio16 hardware.  The Apio16 hardware is an I/O expander with 16 input/output pins that can operate through either I2C or SPI communication protocols.  For Scythe FSW, the Apio16 is hardwired to communicate via the I2C protocol.  This component exposes ports to configure each pin as an input or output port, as well as ports to read or write pin state, either individually or as one mono-configured group.
+The Apio16Mgr device component provides a set of ports and port instantiations that configure and interact with the expanded input/output pins provided by the Apio16 hardware.  The Apio16 hardware is an I/O expander with 16 input/output pins that can operate through either I2C or SPI communication protocols.  This component exposes ports to configure each pin as an input or output port, as well as ports to read or write pin state, either individually or as one mono-configured group.
 
 ## Usage Examples
 
@@ -33,29 +33,29 @@ For pin interactions (configuration, in/out), the Apio16Mgr component exposes an
 
 Apio16 pin configuration is exposed through the `Apio16Config` port.  Each pin can be configured as either an input or output pin, and that direction is set by the port parameter `Direction`.  This port is instantiated in `Apio16Mgr` as `configurePin_handler` and performs the following actions:
 1. Builds write buffer based on input port number and direction argument
-2. Commands write to `Va416x0.I2cController` via output port `write`
+2. Commands write to the I2C controller via output port `write`
 3. Asserts that status returned by `Drv.I2c` is `I2C_OK` (FIXME - invalid I2C status should be handled via fault protection or some other mechanism since FSW should not assert on hardware inputs)
 
 Setting an output pin state is exposed through the `Apio16SetPinOut` port.  This port has one parameter `State` that allows the user to set a pin `HIGH` or `LOW`.  This port is instantiated as `out_handler` and performs the following actions:
 1. Builds write data buffer based on input port number and state argument
-2. Commands write to `Va416x0.I2cController` via output port `write`
+2. Commands write to the I2C controller via output port `write`
 3. Asserts that status returned by `Drv.I2c` is `I2C_OK` (FIXME - invalid I2C status should be handled via fault protection or some other mechanism since FSW should not assert on hardware inputs)
 
 Reading an input pin state is exposed through the `Apio16GetPinIn` port.  This port has no parameters but returns `State`.  This port is instantiated as `in_handler` and performs the following actions:
 1. Builds a write data buffer to target the Apio16 device with the input register address based on port number and a read data buffer of size 1
-2. Commands writeRead to `Va416x0.I2cController` via the output port `writeRead`
+2. Commands writeRead to the I2C controller via the output port `writeRead`
 3. Returns state based on value returned in read buffer from `Drv.I2cWriteRead`
 4. Asserts that status returned by `Drv.I2cWriteRead` is `I2C_OK` (FIXME - invalid I2C status should be handled via fault protection or some other mechanism since FSW should not assert on hardware inputs)
 
 Setting all output pin states is exposed through the `Apio16SetAllPinsOut` port.  This port has one parameter `pinState` that allows the user to set an array of pins individually `HIGH` or `LOW`.  This port is instantiated as `outAll_handler` and performs the following actions:
 1. Asserts that all Apio16 pins are configured as output pins.
 1. Builds write data buffer based on pin state array.  The pin state array is ordered based on the same array port/pin mapping listed above.  The Apio16 hardware allows writing to the Port-0 and Port-1 registers consecutively in the same I2C write transaction if the register data bytes are written consecutively in the same transaction.
-2. Commands write to `Va416x0.I2cController` via output port `write`.
+2. Commands write to the I2C controller via output port `write`.
 3. Asserts that status returned by `Drv.I2c` is `I2C_OK` (FIXME - invalid I2C status should be handled via fault protection or some other mechanism since FSW should not assert on hardware inputs)
 
 Reading all input pins state is exposed through the `Apio16GetAllPinsIn` port.  This port has no parameters but returns the `pinState` array.  The pin state array is ordered based on the same array port/pin mapping listed above.  This port is instantiated as `inAll_handler` and performs the following actions:
 1. Builds a write data buffer to target the Apio16 device with the base input register address and a read data buffer to read both input port registers consecutively.
-2. Commands writeRead to `Va416x0.I2cController` via the output port `writeRead`
+2. Commands writeRead to the I2C controller via the output port `writeRead`
 3. Populates and returns the state values for each pin in a pin state array based on value returned in read buffer from `Drv.I2cWriteRead`
 4. Asserts that status returned by `Drv.I2cWriteRead` is `I2C_OK` (FIXME - invalid I2C status should be handled via fault protection or some other mechanism since FSW should not assert on hardware inputs)
 
