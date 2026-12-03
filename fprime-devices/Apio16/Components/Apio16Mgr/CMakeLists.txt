@@ -1,0 +1,22 @@
+register_fprime_module(
+    AUTOCODER_INPUTS
+        "${CMAKE_CURRENT_LIST_DIR}/Apio16Mgr.fpp"
+    SOURCES
+        "${CMAKE_CURRENT_LIST_DIR}/Apio16Mgr.cpp"
+    DEPENDS
+        Drv_Ports
+        Fw_Types
+        fprime-devices_Apio16_Ports
+        fprime-devices_Apio16_Types
+)
+
+register_fprime_ut(
+    AUTOCODER_INPUTS
+        "${CMAKE_CURRENT_LIST_DIR}/Apio16Mgr.fpp"
+    SOURCES
+        "${CMAKE_CURRENT_LIST_DIR}/test/ut/Apio16MgrTestMain.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/test/ut/Apio16MgrTester.cpp"
+    DEPENDS
+        STest
+    UT_AUTO_HELPERS
+)
