@@ -47,19 +47,19 @@ module Fram {
         @ selects the family member). Requests stay accepted.
         event DeviceIdMismatch(
             deviceId: Fram.DeviceId @< ID read, wire order
-        ) severity warning high format "F-RAM device ID {} differs from the configured ID"
+        ) severity warning high id 0 format "F-RAM device ID {} differs from the configured ID"
 
         @ The SPI driver completed a startup read with a non-OK status. The remaining startup read still runs.
         event StartupReadFailed(
             read: Fram.StartupRead @< Which startup read failed
             $status: Drv.SpiStatus @< SPI driver status
-        ) severity warning high format "F-RAM startup read {} failed with SPI status {}"
+        ) severity warning high id 1 format "F-RAM startup read {} failed with SPI status {}"
 
         @ The startup status-register read shows BP1 or BP0 set — block protect: writes to the upper part of the
         @ array are silently discarded by the device (datasheet Table 5). Reported, not cleared.
         event BlockProtectSet(
             statusRegister: U8 @< Status register as read
-        ) severity warning high format "F-RAM block protect set (status register {x}): writes to protected range are discarded"
+        ) severity warning high id 2 format "F-RAM block protect set (status register {x}): writes to protected range are discarded"
 
         @ A request was rejected (REQ-006 / REQ-007 / REQ-021 / REQ-022). Throttled: 5 per boot.
         event RequestRejected(
@@ -69,7 +69,7 @@ module Fram {
             length: FwSizeType @< Requested N
             $status: Fram.Status @< BUSY (incl. SPI_BUSY_ERR refused inside the call), OUT_OF_RANGE or WRITE_PROTECTED
             cause: Fram.RejectCause @< Which check rejected it
-        ) severity warning low format "F-RAM {} on port {} at offset {} size {} rejected: {} ({})" throttle 5
+        ) severity warning low id 3 format "F-RAM {} on port {} at offset {} size {} rejected: {} ({})" throttle 5
 
         @ The SPI driver reported a non-OK status for a frame of a client request: by completion after the call returned
         @ (REQ-009) or by a refusal other than SPI_BUSY_ERR inside the call (REQ-021). Throttled: 5 per boot.
@@ -80,38 +80,38 @@ module Fram {
             length: FwSizeType @< Requested N
             $status: Drv.SpiStatus @< SPI driver status
             site: Fram.SpiErrorSite @< Which frame, or the in-call refusal
-        ) severity warning high format "F-RAM {} on port {} at offset {} size {} failed with SPI status {} at {}" throttle 5
+        ) severity warning high id 4 format "F-RAM {} on port {} at offset {} size {} failed with SPI status {} at {}" throttle 5
 
         @ Both startup reads have completed, with or without warnings. Ground and test checkers may sequence on it;
         @ FSW clients cannot see events and retry on BUSY during the startup window.
-        event StartupComplete() severity activity low format "F-RAM startup complete"
+        event StartupComplete() severity activity low id 5 format "F-RAM startup complete"
 
         # ----------------------------------------------------------------------
         # Telemetry (SDD Table 3). Counters are free-running U32 and wrap modulo 2^32.
         # ----------------------------------------------------------------------
 
         @ Reads completed with status OK
-        telemetry ReadsCompleted: U32
+        telemetry ReadsCompleted: U32 id 0
 
         @ Writes completed with status OK
-        telemetry WritesCompleted: U32
+        telemetry WritesCompleted: U32 id 1
 
         @ Requests rejected BUSY (incl. SPI_BUSY_ERR refused inside the call), OUT_OF_RANGE or WRITE_PROTECTED
-        telemetry RequestsRejected: U32
+        telemetry RequestsRejected: U32 id 2
 
         @ Requests ended SPI_ERROR: by completion (REQ-009) or by an SPI-driver refusal other than SPI_BUSY_ERR inside the call (REQ-021)
-        telemetry SpiErrors: U32
+        telemetry SpiErrors: U32 id 3
 
         @ Progress of the startup sequence
-        telemetry StartupState: Fram.StartupState
+        telemetry StartupState: Fram.StartupState id 4
 
         @ True once the startup RDID reply equalled FramConfig::EXPECTED_DEVICE_ID; false before, on mismatch and
         @ on a failed read (valid only when StartupState = COMPLETE)
-        telemetry DeviceIdMatch: bool
+        telemetry DeviceIdMatch: bool id 5
 
         @ Status register as read at startup (BP1 = bit 3, BP0 = bit 2); 0 before the read and after a failed RDSR
         @ (StartupState = READ_FAILED)
-        telemetry StatusRegister: U8
+        telemetry StatusRegister: U8 id 6
 
         # ----------------------------------------------------------------------
         # Special ports
