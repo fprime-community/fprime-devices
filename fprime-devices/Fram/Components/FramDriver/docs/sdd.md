@@ -103,13 +103,10 @@ Out-of-scope failure modes
 
 ## Design
 
-### Block diagram (special ports eventOut, textEventOut, tlmOut, timeGetOut omitted)
-```
-  Fram.Request [2]        read ■─┬───────────────────────────────┬─■ readComplete [2]      Fram.Complete
-  Fram.Request [2]       write ■─┤  Fram.FramDriver  (passive)   ├─■ writeComplete [2]     Fram.Complete
-  Drv.SpiWriteReadCallback       │                               ├─■ spiWriteRead          Drv.SpiWriteReadRequest
-          spiWriteReadComplete ■─┴───────────────────────────────┘
-```
+### Block diagram
+
+![FramDriver block diagram](FramDriver.svg)
+
 ### Ports
 | Port | Kind | Type | Purpose |
 |---|---|---|---|
