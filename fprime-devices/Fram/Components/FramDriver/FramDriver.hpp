@@ -71,6 +71,14 @@ class FramDriver final : public FramDriverComponentBase {
     static constexpr U8 BP_ALL = 3;            //!< BP1:BP0 = 11
 
     static constexpr FwSizeType ADDRESS_BYTES = 3;                 //!< 24-bit address, MSB first
+    static constexpr U32 BITS_PER_BYTE = 8;                        //!< Bits in an address byte
+    static constexpr U32 BYTE_MASK = 0xFF;                         //!< One address byte
+    static constexpr FwSizeType OPCODE_INDEX = 0;                  //!< Opcode position in a frame
+    static constexpr FwSizeType ADDRESS_INDEX = 1;                 //!< First address byte (MSB) in a frame
+    static constexpr FwSizeType REPLY_INDEX = 1;                   //!< First reply byte after the opcode byte
+    static constexpr U32 PROTECT_QUARTER_DIVISOR = 4;              //!< Upper quarter = Size / 4
+    static constexpr U32 PROTECT_HALF_DIVISOR = 2;                 //!< Upper half = Size / 2
+    static constexpr FwSizeType RDID_BYTES = 9;                    //!< RDID reply length (datasheet Table 2)
     static constexpr FwSizeType HEADER_BYTES = 1 + ADDRESS_BYTES;  //!< Opcode + address
     static constexpr FwSizeType FRAME_BYTES = HEADER_BYTES + Fram::FramConfig::MaxTransfer;
     static constexpr FwSizeType RDID_FRAME_BYTES = 1 + Fram::FramConfig::DeviceIdSize;
@@ -85,9 +93,9 @@ class FramDriver final : public FramDriverComponentBase {
     static_assert(FRAME_BYTES >= RDID_FRAME_BYTES, "Frame buffers must fit the RDID frame");
     static_assert(static_cast<U32>(Fram::FramConfig::MaxTransfer) <= static_cast<U32>(Fram::FramConfig::Size),
                   "MaxTransfer must not exceed Size");
-    static_assert(static_cast<U32>(Fram::FramConfig::Size) <= (1u << (8 * ADDRESS_BYTES)), "Size must fit the address");
+    static_assert(static_cast<U32>(Fram::FramConfig::Size) <= (1u << (BITS_PER_BYTE * ADDRESS_BYTES)), "Size must fit the address");
     static_assert(Fram::FramConfig::ClientPorts >= 1, "At least one client port");
-    static_assert(Fram::FramConfig::DeviceIdSize == 9, "RDID reply is 9 bytes");
+    static_assert(Fram::FramConfig::DeviceIdSize == RDID_BYTES, "RDID reply is 9 bytes");
 
     //! What the outstanding SPI frame belongs to
     enum class Phase : U8 {

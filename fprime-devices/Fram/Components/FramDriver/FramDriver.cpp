@@ -16,7 +16,7 @@ namespace Fram {
 // Component construction and destruction
 // ----------------------------------------------------------------------
 
-FramDriver ::FramDriver(const char* const compName)
+FramDriver::FramDriver(const char* const compName)
     : FramDriverComponentBase(compName),
       m_phase(Phase::IDLE),
       m_client(0),
@@ -39,13 +39,13 @@ FramDriver ::FramDriver(const char* const compName)
       m_txBuffer(m_tx, FRAME_BYTES),
       m_rxBuffer(m_rx, FRAME_BYTES) {}
 
-FramDriver ::~FramDriver() {}
+FramDriver::~FramDriver() {}
 
 // ----------------------------------------------------------------------
 // Startup
 // ----------------------------------------------------------------------
 
-void FramDriver ::startup() {
+void FramDriver::startup() {
     // Programming error: the deployment calls startup() exactly once, before
     // clients run
     FW_ASSERT(this->m_startupState == Fram::StartupState::NOT_STARTED,
@@ -59,7 +59,7 @@ void FramDriver ::startup() {
 
     this->m_phase = Phase::STARTUP_RDID;
     (void)::memset(this->m_tx, 0, sizeof(this->m_tx));
-    this->m_tx[0] = OPCODE_RDID;
+    this->m_tx[OPCODE_INDEX] = OPCODE_RDID;
     this->issue(RDID_FRAME_BYTES);
     this->drain();
 }
@@ -68,18 +68,18 @@ void FramDriver ::startup() {
 // Handler implementations for typed input ports
 // ----------------------------------------------------------------------
 
-Fram::Status FramDriver ::read_handler(FwIndexType portNum, U32 offset, Fw::Buffer& buffer) {
+Fram::Status FramDriver::read_handler(FwIndexType portNum, U32 offset, Fw::Buffer& buffer) {
     return this->request(Fram::Op::READ, portNum, offset, buffer);
 }
 
-Fram::Status FramDriver ::write_handler(FwIndexType portNum, U32 offset, Fw::Buffer& buffer) {
+Fram::Status FramDriver::write_handler(FwIndexType portNum, U32 offset, Fw::Buffer& buffer) {
     return this->request(Fram::Op::WRITE, portNum, offset, buffer);
 }
 
-void FramDriver ::spiWriteReadComplete_handler(FwIndexType portNum,
-                                               Fw::Buffer& writeBuffer,
-                                               Fw::Buffer& readBuffer,
-                                               const Drv::SpiStatus& status) {
+void FramDriver::spiWriteReadComplete_handler(FwIndexType portNum,
+                                              Fw::Buffer& writeBuffer,
+                                              Fw::Buffer& readBuffer,
+                                              const Drv::SpiStatus& status) {
     if (this->m_issuing) {
         // Delivered inside our own spiWriteRead call: record only, the issuer acts
         // after the call returns
@@ -99,7 +99,7 @@ void FramDriver ::spiWriteReadComplete_handler(FwIndexType portNum,
 // Helpers
 // ----------------------------------------------------------------------
 
-Fram::Status FramDriver ::request(Fram::Op op, FwIndexType portNum, U32 offset, Fw::Buffer& buffer) {
+Fram::Status FramDriver::request(Fram::Op op, FwIndexType portNum, U32 offset, Fw::Buffer& buffer) {
     const FwSizeType length = buffer.getSize();
     if (this->m_phase != Phase::IDLE) {
         this->m_requestsRejected++;
@@ -143,7 +143,7 @@ Fram::Status FramDriver ::request(Fram::Op op, FwIndexType portNum, U32 offset, 
         frameLength = HEADER_BYTES + length;
     } else {
         this->m_phase = Phase::WRITE_WREN;
-        this->m_tx[0] = OPCODE_WREN;
+        this->m_tx[OPCODE_INDEX] = OPCODE_WREN;
         frameLength = WREN_FRAME_BYTES;
     }
     this->issue(frameLength);
@@ -167,7 +167,7 @@ Fram::Status FramDriver ::request(Fram::Op op, FwIndexType portNum, U32 offset, 
     return Fram::Status::ACCEPTED;
 }
 
-Fram::Status FramDriver ::reject(Fram::Status status, Fram::RejectCause cause) {
+Fram::Status FramDriver::reject(Fram::Status status, Fram::RejectCause cause) {
     this->m_phase = Phase::IDLE;
     this->m_requestsRejected++;
     this->tlmWrite_RequestsRejected(this->m_requestsRejected);
@@ -176,7 +176,7 @@ Fram::Status FramDriver ::reject(Fram::Status status, Fram::RejectCause cause) {
     return status;
 }
 
-void FramDriver ::issue(FwSizeType length) {
+void FramDriver::issue(FwSizeType length) {
     FW_ASSERT(length <= FRAME_BYTES, static_cast<FwAssertArgType>(length));
     FW_ASSERT(!this->m_issuing);
     (void)::memset(this->m_rx, 0, sizeof(this->m_rx));
@@ -190,7 +190,7 @@ void FramDriver ::issue(FwSizeType length) {
     this->m_issuing = false;
 }
 
-void FramDriver ::drain() {
+void FramDriver::drain() {
     // Each process() may issue one more frame, which may again complete in-call:
     // bounded by the frames per transfer
     this->m_inCallChain = true;
@@ -202,12 +202,12 @@ void FramDriver ::drain() {
     FW_ASSERT(!this->m_inCallPending);
 }
 
-void FramDriver ::process(Drv::SpiStatus status) {
+void FramDriver::process(Drv::SpiStatus status) {
     switch (this->m_phase) {
         case Phase::STARTUP_RDID: {
             if (status == Drv::SpiStatus::SPI_OK) {
                 U8 id[Fram::FramConfig::DeviceIdSize] = {};
-                (void)::memcpy(id, &this->m_rx[1], sizeof(id));
+                (void)::memcpy(id, &this->m_rx[REPLY_INDEX], sizeof(id));
                 const bool match = (::memcmp(id, Fram::FramConfig::EXPECTED_DEVICE_ID, sizeof(id)) == 0);
                 this->tlmWrite_DeviceIdMatch(match);
                 if (!match) {
@@ -219,13 +219,13 @@ void FramDriver ::process(Drv::SpiStatus status) {
             }
             this->m_phase = Phase::STARTUP_RDSR;
             (void)::memset(this->m_tx, 0, sizeof(this->m_tx));
-            this->m_tx[0] = OPCODE_RDSR;
+            this->m_tx[OPCODE_INDEX] = OPCODE_RDSR;
             this->issue(RDSR_FRAME_BYTES);
             break;
         }
         case Phase::STARTUP_RDSR: {
             if (status == Drv::SpiStatus::SPI_OK) {
-                const U8 statusRegister = this->m_rx[1];
+                const U8 statusRegister = this->m_rx[REPLY_INDEX];
                 this->m_protectStart = FramDriver::protectStart(statusRegister);
                 this->tlmWrite_StatusRegister(statusRegister);
                 if (this->m_protectStart != PROTECT_NONE) {
@@ -297,7 +297,7 @@ void FramDriver ::process(Drv::SpiStatus status) {
     }
 }
 
-void FramDriver ::finishClient(Fram::Status status) {
+void FramDriver::finishClient(Fram::Status status) {
     // Copy out, idle first: the completion may make a new request re-entrantly
     // (REQ-010)
     const FwIndexType client = this->m_client;
@@ -314,24 +314,24 @@ void FramDriver ::finishClient(Fram::Status status) {
     }
 }
 
-void FramDriver ::setHeader(U8 opcode, U32 offset) {
+void FramDriver::setHeader(U8 opcode, U32 offset) {
     this->m_tx[0] = opcode;
     this->m_tx[1] = static_cast<U8>((offset >> 16) & 0xFF);
     this->m_tx[2] = static_cast<U8>((offset >> 8) & 0xFF);
     this->m_tx[3] = static_cast<U8>(offset & 0xFF);
 }
 
-U32 FramDriver ::protectStart(U8 statusRegister) {
+U32 FramDriver::protectStart(U8 statusRegister) {
     // Datasheet Table 5: BP1:BP0 = 01 protects the upper quarter, 10 the upper
     // half, 11 the whole array
     const U8 bp = static_cast<U8>((statusRegister >> SR_BP_SHIFT) & SR_BP_MASK);
     U32 start = PROTECT_NONE;
     switch (bp) {
         case BP_UPPER_QUARTER:
-            start = Fram::FramConfig::Size - (Fram::FramConfig::Size / 4);
+            start = Fram::FramConfig::Size - (Fram::FramConfig::Size / PROTECT_QUARTER_DIVISOR);
             break;
         case BP_UPPER_HALF:
-            start = Fram::FramConfig::Size - (Fram::FramConfig::Size / 2);
+            start = Fram::FramConfig::Size - (Fram::FramConfig::Size / PROTECT_HALF_DIVISOR);
             break;
         case BP_ALL:
             start = 0;
