@@ -3,13 +3,13 @@
 // \brief  hpp file for Apio16Mgr component test harness implementation class
 // ======================================================================
 
-#ifndef Device_Apio16MgrTester_HPP
-#define Device_Apio16MgrTester_HPP
+#ifndef Apio16_Apio16MgrTester_HPP
+#define Apio16_Apio16MgrTester_HPP
 
 #include "fprime-devices/Apio16/Components/Apio16Mgr/Apio16Mgr.hpp"
 #include "fprime-devices/Apio16/Components/Apio16Mgr/Apio16MgrGTestBase.hpp"
 
-namespace Device {
+namespace Apio16 {
 
 class Apio16MgrTester final : public Apio16MgrGTestBase {
   public:
@@ -119,6 +119,6 @@ class Apio16MgrTester final : public Apio16MgrGTestBase {
     Drv::I2cStatus m_writeReadStatus = Drv::I2cStatus::I2C_OK;
 };
 
-}  // namespace Device
+}  // namespace Apio16
 
 #endif
