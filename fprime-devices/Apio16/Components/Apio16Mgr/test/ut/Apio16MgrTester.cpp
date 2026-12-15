@@ -6,7 +6,7 @@
 #include "Apio16MgrTester.hpp"
 #include "fprime-devices/Apio16/Types/FppConstantsAc.hpp"
 
-namespace Device {
+namespace Apio16 {
 
 // ----------------------------------------------------------------------
 // Construction and destruction
@@ -135,7 +135,7 @@ void Apio16MgrTester ::testInAll() {
         this->clearHistory();
     }
 
-    Device::pinState in_state = this->invoke_to_inAll(0);
+    Apio16::pinState in_state = this->invoke_to_inAll(0);
     ASSERT_from_writeRead_SIZE(1);  // One read operation to get input state
     for (U32 i = 0; i < APIO16_NUM_PINS; i++) {
         EXPECT_EQ(in_state.get_pins()[i], Fw::Logic::LOW);
@@ -154,7 +154,7 @@ void Apio16MgrTester ::testInAllSpi() {
         this->clearHistory();
     }
 
-    Device::pinState in_state = this->invoke_to_inAll(0);
+    Apio16::pinState in_state = this->invoke_to_inAll(0);
     ASSERT_from_spiReadWrite_SIZE(1);
     for (U32 i = 0; i < APIO16_NUM_PINS; i++) {
         EXPECT_EQ(in_state.get_pins()[i], Fw::Logic::LOW);
@@ -176,7 +176,7 @@ void Apio16MgrTester ::testInAllI2cFailure() {
 
     // Non-functional: the next call returns early, before the FW_ASSERT check on pin direction state
     this->clearHistory();
-    Device::pinState in_state = this->invoke_to_inAll(0);
+    Apio16::pinState in_state = this->invoke_to_inAll(0);
     ASSERT_from_writeRead_SIZE(0);
     for (U32 i = 0; i < APIO16_NUM_PINS; i++) {
         EXPECT_EQ(in_state.get_pins()[i], Fw::Logic::LOW);
@@ -219,7 +219,7 @@ void Apio16MgrTester ::testOutI2cFailure() {
 void Apio16MgrTester ::testOutAll() {
     this->component.configure(0x20);
     ASSERT_from_writeRead_SIZE(4);
-    Device::pinState out_pins({Fw::Logic::LOW, Fw::Logic::HIGH, Fw::Logic::LOW, Fw::Logic::HIGH, Fw::Logic::LOW,
+    Apio16::pinState out_pins({Fw::Logic::LOW, Fw::Logic::HIGH, Fw::Logic::LOW, Fw::Logic::HIGH, Fw::Logic::LOW,
                                Fw::Logic::HIGH, Fw::Logic::LOW, Fw::Logic::HIGH, Fw::Logic::LOW, Fw::Logic::LOW,
                                Fw::Logic::LOW, Fw::Logic::LOW, Fw::Logic::LOW, Fw::Logic::LOW, Fw::Logic::LOW,
                                Fw::Logic::LOW});
@@ -240,7 +240,7 @@ void Apio16MgrTester ::testOutAll() {
 
 void Apio16MgrTester ::testOutAllSpi() {
     this->component.configure(0x20, Apio16BusConfig::SPI);
-    Device::pinState out_pins(Fw::Logic::HIGH);
+    Apio16::pinState out_pins(Fw::Logic::HIGH);
 
     for (U32 i = 0; i < APIO16_NUM_PINS; i++) {
         this->invoke_to_configurePin(i, Fw::Direction::OUT);
@@ -252,7 +252,7 @@ void Apio16MgrTester ::testOutAllSpi() {
 
 void Apio16MgrTester ::testOutAllI2cFailure() {
     this->component.configure(0x20);
-    Device::pinState out_pins(Fw::Logic::HIGH);
+    Apio16::pinState out_pins(Fw::Logic::HIGH);
 
     for (U32 i = 0; i < APIO16_NUM_PINS; i++) {
         this->invoke_to_configurePin(i, Fw::Direction::OUT);
@@ -299,4 +299,4 @@ Drv::I2cStatus Apio16MgrTester ::from_writeRead_handler(FwIndexType portNum,
     return this->m_writeReadStatus;
 }
 
-}  // namespace Device
+}  // namespace Apio16
