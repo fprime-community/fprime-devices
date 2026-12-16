@@ -400,7 +400,9 @@ void FramDriverTester ::StartupReads() {
     // Before startup the device checks are not run and requests are still served
     // (deployment's responsibility)
     ASSERT_TLM_StartupState_SIZE(0);
+    ASSERT_FALSE(this->component.startupDone());
     this->component.startup();
+    ASSERT_FALSE(this->component.startupDone());
     ASSERT_TLM_StartupState_SIZE(1);
     ASSERT_TLM_StartupState(0, Fram::StartupState::IN_PROGRESS);
     ASSERT_TLM_DeviceIdMatch_SIZE(1);
@@ -414,11 +416,13 @@ void FramDriverTester ::StartupReads() {
     ASSERT_TLM_DeviceIdMatch_SIZE(2);
     ASSERT_TLM_DeviceIdMatch(1, true);
     ASSERT_EVENTS_StartupComplete_SIZE(0);
+    ASSERT_FALSE(this->component.startupDone());
     this->assertFrames(2);
     this->assertFrame(1, OP_RDSR, -1, 2);
     U8 rdsr[2] = {0, 0x40};
     this->setReply(rdsr, sizeof(rdsr));
     this->completeSpi(Drv::SpiStatus::SPI_OK);
+    ASSERT_TRUE(this->component.startupDone());
     ASSERT_TLM_StatusRegister_SIZE(2);
     ASSERT_TLM_StatusRegister(1, 0x40);
     ASSERT_TLM_StartupState_SIZE(2);
@@ -454,6 +458,7 @@ void FramDriverTester ::StartupReadFailed() {
     ASSERT_TLM_StatusRegister(1, SR_BP0);
     ASSERT_TLM_StartupState(1, Fram::StartupState::READ_FAILED);
     ASSERT_EVENTS_StartupComplete_SIZE(1);
+    ASSERT_TRUE(this->component.startupDone());  // READ_FAILED is done too
     ASSERT_EVENTS_BlockProtectSet_SIZE(1);
     // The status register was read: its protection applies
     Fw::Buffer buffer(this->m_data[0], 8);

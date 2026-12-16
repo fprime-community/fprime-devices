@@ -51,6 +51,12 @@ class FramDriver final : public FramDriverComponentBase {
     //! completion).
     void startup();
 
+    //! True once both startup reads have finished (StartupState COMPLETE or
+    //! READ_FAILED), the point StartupComplete is emitted. A client that waits for
+    //! this before its first request is not rejected BUSY by the startup reads.
+    //! False before startup() and while a startup read is outstanding.
+    bool startupDone() const;
+
   private:
     friend class FramDriverTester;  //!< Unit-test access (counter wrap)
 
