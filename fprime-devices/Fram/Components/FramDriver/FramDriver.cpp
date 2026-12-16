@@ -64,6 +64,11 @@ void FramDriver ::startup() {
     this->drain();
 }
 
+bool FramDriver ::startupDone() const {
+    return (this->m_startupState == Fram::StartupState::COMPLETE) ||
+           (this->m_startupState == Fram::StartupState::READ_FAILED);
+}
+
 // ----------------------------------------------------------------------
 // Handler implementations for typed input ports
 // ----------------------------------------------------------------------

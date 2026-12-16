@@ -42,6 +42,7 @@ command set, address format and status register.
 | <a id="REQ-FramDriver-018"></a>REQ-FramDriver-018 | The component shall own no thread and no message queue. | Inspection |
 | <a id="REQ-FramDriver-021"></a>REQ-FramDriver-021 | An SPI-driver refusal inside the call shall reject BUSY if SPI_BUSY_ERR, else SPI_ERROR. | Unit Test |
 | <a id="REQ-FramDriver-022"></a>REQ-FramDriver-022 | A write overlapping the block-protected range shall be rejected with status WRITE_PROTECTED. | Unit Test |
+| <a id="REQ-FramDriver-024"></a>REQ-FramDriver-024 | The component shall report through `startupDone()` whether both startup reads have completed: false before startup entry and while a startup read is outstanding, true from the point StartupComplete is emitted. | Unit Test |
 | <a id="REQ-FramDriver-023"></a>REQ-FramDriver-023 | Data written by the component shall read back equal after an MCU reset. | one-off Inspection: L3-1, L3-2 |
 
 Table 1 — Constants (compile-time configuration)
@@ -98,7 +99,7 @@ Out-of-scope failure modes
 | Device lost or replaced after startup | Undetectable over SPI (no acknowledgement); clients validate their data |
 | Startup entry called twice or during a transfer | Topology calls it once, from the start sequence |
 | MCU reset between the WREN and WRITE frames | Benign: only the device's WEL latch stays set (datasheet §4.1.1) |
-| Request while the two startup reads are outstanding | Rejected BUSY; clients retry. Block protect is reported, never cleared (no WRSR) |
+| Request while the two startup reads are outstanding | Rejected BUSY; clients retry, or wait for `startupDone()` (REQ-024). Block protect is reported, never cleared (no WRSR) |
 | Write before a successful status-register read | Protected range unknown, treated as empty: the device discards the write silently; StatusRegister = 0 with StartupState READ_FAILED flags it |
 
 ## Design
@@ -210,6 +211,10 @@ Completion: a later callback issues the next frame or the client completion, idl
 accepted even from inside that completion (REQ-010); a non-OK status ends the transfer with `SpiError` and a SPI_ERROR
 completion. `startup()` emits the startup warnings as found and `StartupComplete` last.
 
+`startupDone()` (REQ-024) is a C++ query for deployment boot code: a client that must use the F-RAM before the rate groups
+start (for example to restore saved state) can poll the SPI driver until `startupDone()` and only then make its first
+request, instead of being rejected BUSY (`RequestRejected`, TRANSFER_IN_PROGRESS) by the startup reads and retrying.
+
 ```mermaid
 sequenceDiagram
     participant C as Client (index i)
@@ -269,9 +274,9 @@ gcovr run excludes throw/unreachable branches); the planner may raise a
 | InCallRefusalMidTransfer | Refusal inside the WRITE frame call delivers SPI_ERROR completion after that call returns | REQ-FramDriver-009 |
 | RequestInsideCompletion | Request made from the completion callback is accepted and its frame is sent; from a completion delivered inside a request call it is rejected BUSY (REENTRANT_IN_CALL) | REQ-FramDriver-010 |
 | RequestAfterCompletion | Request right after a completion is accepted | REQ-FramDriver-010 |
-| StartupReads | startup() sends RDID then RDSR, sets StartupState, DeviceIdMatch, StatusRegister, emits StartupComplete | REQ-FramDriver-012, REQ-FramDriver-015, REQ-FramDriver-017 |
+| StartupReads | startup() sends RDID then RDSR, sets StartupState, DeviceIdMatch, StatusRegister, emits StartupComplete; startupDone() false before and during, true after | REQ-FramDriver-012, REQ-FramDriver-015, REQ-FramDriver-017, REQ-FramDriver-024 |
 | StartupIdMismatch | Reply differing from EXPECTED_DEVICE_ID emits DeviceIdMismatch, DeviceIdMatch false, requests still accepted | REQ-FramDriver-013 |
-| StartupReadFailed | Failed RDID still issues RDSR; failed RDSR still completes startup with READ_FAILED and StartupReadFailed | REQ-FramDriver-014 |
+| StartupReadFailed | Failed RDID still issues RDSR; failed RDSR still completes startup with READ_FAILED and StartupReadFailed; startupDone() true after READ_FAILED | REQ-FramDriver-014, REQ-FramDriver-024 |
 | StartupInCallRefusal | Startup frame refused inside startup() records StartupReadFailed and continues inside the call | REQ-FramDriver-014 |
 | BlockProtectWarning | RDSR with BP1 or BP0 set emits BlockProtectSet and StatusRegister | REQ-FramDriver-015 |
 | WriteProtectedRange | Writes overlapping each BP1:BP0 range are rejected WRITE_PROTECTED; reads and non-overlapping writes pass | REQ-FramDriver-022 |
