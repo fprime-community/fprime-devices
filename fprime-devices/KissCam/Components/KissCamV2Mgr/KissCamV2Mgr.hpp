@@ -21,15 +21,16 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     // Protocol constants (KissCAM V2 datasheet §7)
     // ----------------------------------------------------------------------
 
-    static constexpr U8 FRAME_START = 0x40;        //!< '@' first byte of every frame
-    static constexpr U8 FRAME_END = 0x0D;          //!< carriage return last byte of every frame
-    static constexpr U8 ACK_ERROR = 0xFF;          //!< ACK byte of an error reply
-    static constexpr U8 CMD_PING = 0x50;           //!< 'P'
-    static constexpr U8 CMD_SET_MODE = 0x4D;       //!< 'M'
-    static constexpr U8 CMD_SET_EXPOSURE = 0x45;   //!< 'E'
-    static constexpr U8 CMD_CAPTURE = 0x43;        //!< 'C'
-    static constexpr U8 CMD_DOWNLOAD = 0x44;       //!< 'D'
-    static constexpr U8 CMD_READ_REGISTER = 0x52;  //!< 'R'
+    static constexpr U8 FRAME_START = 0x40;         //!< '@' first byte of every frame
+    static constexpr U8 FRAME_END = 0x0D;           //!< carriage return last byte of every frame
+    static constexpr U8 ACK_ERROR = 0xFF;           //!< ACK byte of an error reply
+    static constexpr U8 CMD_PING = 0x50;            //!< 'P'
+    static constexpr U8 CMD_SET_MODE = 0x4D;        //!< 'M'
+    static constexpr U8 CMD_SET_EXPOSURE = 0x45;    //!< 'E'
+    static constexpr U8 CMD_CAPTURE = 0x43;         //!< 'C'
+    static constexpr U8 CMD_DOWNLOAD = 0x44;        //!< 'D'
+    static constexpr U8 CMD_READ_REGISTER = 0x52;   //!< 'R'
+    static constexpr U8 CMD_WRITE_REGISTER = 0x57;  //!< 'W'
 
     static constexpr FwSizeType COMMAND_FRAME_SIZE = 7;  //!< 0x40 CMD P1 P2 P3 P4 0x0D
     static constexpr FwSizeType REPLY_HEADER_SIZE = 5;   //!< 0x40 ACK MODE LEN_MSB LEN_LSB
@@ -96,26 +97,29 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     // Handler implementations for commands
     // ----------------------------------------------------------------------
 
-    void SETUP_CAMERA_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) override;
-    void SLEEP_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) override;
     void PING_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const KissCam::PingType& pingType) override;
     void CAPTURE_cmdHandler(FwOpcodeType opCode,
                             U32 cmdSeq,
                             const KissCam::Slot& slot,
+                            const KissCam::CaptureMode& mode,
+                            U16 exposure,
                             const KissCam::TestPattern& testPattern) override;
     void DOWNLOAD_cmdHandler(FwOpcodeType opCode,
                              U32 cmdSeq,
                              const KissCam::Slot& slot,
+                             const KissCam::CaptureMode& mode,
                              const KissCam::Resolution& resolution,
                              FwDpPriorityType priority) override;
     void DOWNLOAD_ABORT_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) override;
     void READ_REGISTER_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U16 address) override;
+    void SET_MODE_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const KissCam::Mode& mode) override;
+    void WRITE_REGISTER_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U16 address, U16 value) override;
 
     // ----------------------------------------------------------------------
     // Handler implementations for user-defined internal interfaces
     // ----------------------------------------------------------------------
 
-    //! The tick on the component thread: timeouts, deferred parameter push, periodic channels
+    //! The tick on the component thread: timeouts, periodic channels
     void runInternal_internalInterfaceHandler() override;
 
     // ----------------------------------------------------------------------
@@ -127,20 +131,26 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
                                    const Drv::ByteStreamStatus& status) override;
     void pingIn_overflowHook(FwIndexType portNum, U32 key) override;
     void runInternal_overflowHook() override;
-    void SETUP_CAMERA_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
-    void SLEEP_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
     void PING_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
     void CAPTURE_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
     void DOWNLOAD_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
     void DOWNLOAD_ABORT_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
     void READ_REGISTER_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
-
-    //! Parameter change: only arms the guarded dirty flag of that parameter
-    void parameterUpdated(FwPrmIdType id) override;
+    void SET_MODE_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
+    void WRITE_REGISTER_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) override;
 
     // ----------------------------------------------------------------------
     // Private types
     // ----------------------------------------------------------------------
+
+    //! Why an exchange failed
+    enum class FailCause {
+        CAMERA_ERROR,   //!< error reply (the CameraError event carries the detail)
+        TIMEOUT,        //!< no reply within REPLY_TIMEOUT_TICKS
+        SEND_FAILED,    //!< the UART driver refused the command frame
+        MODE_MISMATCH,  //!< the reply mode differs from the expected mode
+        CAMERA_RESTART  //!< the camera's power-on line arrived while the exchange was pending (REQ-034)
+    };
 
     //! Phase of a DOWNLOAD operation
     enum DownloadPhase { DL_FIRST_LINE, DL_LINES };  //!< the ImageHeader record is written on the first line reply
@@ -149,11 +159,8 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     // Command admission and operation bookkeeping
     // ----------------------------------------------------------------------
 
-    //! Table 2 "Needs READY" column
-    enum class Admission { ANY_STATE, READY_ONLY };
-
-    //! Admit a command: false (and the response/rejection sent) when it is refused
-    bool acceptCommand(FwOpcodeType opCode, U32 cmdSeq, Operation::T operation, Admission admission);
+    //! Admit a command: false (and the BUSY response/rejection sent) when another operation is in progress
+    bool acceptCommand(FwOpcodeType opCode, U32 cmdSeq, Operation::T operation);
 
     //! Record a drop counted by a queue-full hook
     void countDrop(QueueInput::T source);
@@ -164,7 +171,6 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     //! End the operation in progress
     void endOperation();
 
-    void setSetupState(SetupState::T state);
     void setOperation(Operation::T operation);
 
     // ----------------------------------------------------------------------
@@ -176,7 +182,7 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
 
     //! Reply timeout, 0xFF reply, mode mismatch, send failure, or the camera power-on line of the
     //! exchange in progress
-    void exchangeFailed(FailCause::T cause);
+    void exchangeFailed(FailCause cause);
 
     //! Append received bytes to the assembler and process every complete reply
     void assemble(const U8* bytes, FwSizeType size);
@@ -199,32 +205,31 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     //! Validate a complete reply against the exchange in progress, then decode it
     void processReply(const U8* frame, FwSizeType size);
 
-    //! While READY (SLEEP exempt), report a reply whose mode differs from the commanded one; true on a mismatch
-    bool modeMismatch(Mode::T commanded, Mode::T reported);
+    //! Compare a reply's mode with the expected mode, which then takes the reported value; true (ModeMismatch
+    //! emitted) when the expected mode was known and differs
+    bool modeMismatch(Mode::T reported);
 
     //! Decode the validated reply to command `cmd` for the operation in progress
     void handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 length);
 
     // ----------------------------------------------------------------------
-    // Set-up, parameter push, download sequencing
+    // Capture and download sequencing
     // ----------------------------------------------------------------------
 
-    //! Send the frame of a set-up step (also used by a parameter push)
-    void sendSetupStep(SetupStep::T step);
-    void finishSetupOrPush();
+    //! Send one command frame; the operation fails with SEND_FAILED when the driver refuses it
+    void startExchange(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4);
 
-    //! Check EXPOSURE against EXPOSURE_MIN..EXPOSURE_MAX; emits SettingRejected when it fails
+    //! Check a CAPTURE exposure against EXPOSURE_MIN..EXPOSURE_MAX; emits ExposureRejected when it fails
     bool exposureInRange(U16 exposure);
-    //! Read the EXPOSURE parameter into m_exposureSent; false (operation ended) when it is out of range
-    bool takeExposureParameter();
 
     //! HD images are named by SLOT_0 only (REQ-035). Call right after a successful acceptCommand: on refusal it
     //! answers CommandRejected(HD_SLOT) + EXECUTION_ERROR, undoes the admission and returns false
-    bool slotAllowed(Operation::T operation, Slot::T slot);
-    //! Write the ImageHeader record from the first line reply (reported = its mode byte) and announce the download
-    void writeImageHeader(Mode::T reported);
-    //! The camera's power-on line completed in the stray bytes: discard it; while set up, the camera restarted
-    //! (REQ-034)
+    bool slotAllowed(Operation::T operation, CaptureMode::T mode, Slot::T slot);
+    //! Write the ImageHeader record on the first line reply and announce the download
+    //! Record the exposure of the slot(s) of the CAPTURE in progress (the four slots in HD)
+    void recordSlotExposure(U16 exposure);
+    void writeImageHeader();
+    //! The camera's power-on line completed in the stray bytes: discard it; the camera restarted in Sleep (REQ-034)
     void powerOnLineReceived();
     void requestLine();
     void storeLine(const U8* payload, U16 length);
@@ -245,9 +250,11 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     // ----------------------------------------------------------------------
 
     // Component state
-    SetupState::T m_setupState;
     Operation::T m_operation;
-    Mode::T m_commandedMode;  //!< mode the camera was last told to be in
+    Mode::T m_expectedMode;   //!< mode the camera last reported or was last commanded into; valid when m_modeKnown
+    bool m_modeKnown;         //!< false at start-up and after a Set Mode with no usable answer, until the next reply or
+                              //!< power-on line
+    bool m_registersWritten;  //!< a Write Register was acknowledged since the last Set Mode or camera restart
     bool m_responsePending;
     FwOpcodeType m_pendingOpCode;
     U32 m_pendingCmdSeq;
@@ -257,18 +264,15 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     U8 m_pendingParams[4];
     U32 m_ticksWaiting;
 
-    // Set-up and parameter push
-    SetupStep::T m_setupStep;
-    U16 m_exposureSent;
-    U16 m_exposure;  //!< Exposure channel value: the last exposure the camera acknowledged (m_exposureSent: being
-                     //!< pushed)
-    //! CAMERA_MODE value pushed by the set-up in progress (reported by SetupComplete)
-    CaptureMode::T m_modeSent;
     PingType::T m_pingType;
 
     // Capture
     Slot::T m_captureSlot;
     TestPattern::T m_captureTestPattern;
+    Mode::T m_captureMode;
+    U16 m_exposureSent;              //!< exposure of the CAPTURE in progress
+    U16 m_exposure;                  //!< Exposure channel value: the last exposure the camera acknowledged
+    U16 m_slotExposure[SLOT_COUNT];  //!< exposure each slot was captured with, EXPOSURE_UNKNOWN when not captured
 
     // Download
     DownloadPhase m_downloadPhase;
@@ -299,10 +303,8 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     std::atomic<bool> m_runQueued;
     U32 m_tickCount;
 
-    // Parameter dirty flags and queue drops (set from other threads)
+    // Queue drops (counted from other threads)
     Os::Mutex m_lock;
-    bool m_modeDirty;
-    bool m_exposureDirty;
     U32 m_drops[QueueInput::NUM_CONSTANTS];
 
     // Counters (Table 3)

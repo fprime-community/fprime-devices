@@ -13,6 +13,10 @@
 namespace KissCam {
 
 static_assert(KissCamConfig::REPLY_TIMEOUT_TICKS > 0, "a reply must be allowed at least one run tick");
+static_assert((static_cast<U8>(CaptureMode::SD) == static_cast<U8>(Mode::SD)) &&
+                  (static_cast<U8>(CaptureMode::ZOOM) == static_cast<U8>(Mode::ZOOM)) &&
+                  (static_cast<U8>(CaptureMode::HD) == static_cast<U8>(Mode::HD)),
+              "a CaptureMode converts to the Mode of the same value");
 static_assert(KissCamConfig::TLM_PERIOD_TICKS > 0, "the periodic channel write divides the tick count");
 
 constexpr FwSizeType KissCamV2Mgr::POWER_ON_LINE_SIZE;  // odr-used by the unit test
@@ -30,10 +34,11 @@ bool expectedPayloadLength(U8 cmd, U16& length) {
             return true;
         case KissCamV2Mgr::CMD_SET_MODE:
         case KissCamV2Mgr::CMD_SET_EXPOSURE:
+        case KissCamV2Mgr::CMD_WRITE_REGISTER:
             length = 0;
             return true;
         case KissCamV2Mgr::CMD_CAPTURE:
-            // the Capture ACK carries no payload (SDD §Behavior); the exposure used is the Exposure channel value
+            // the Capture ACK carries no payload (SDD §Behavior)
             length = 0;
             return true;
         case KissCamV2Mgr::CMD_READ_REGISTER:
@@ -56,10 +61,6 @@ U8 lowByte(U16 value) {
     return static_cast<U8>(value & 0xFF);
 }
 
-Setting::T settingOfStep(SetupStep::T step) {
-    return (step == SetupStep::SET_MODE) ? Setting::CAMERA_MODE : Setting::EXPOSURE;
-}
-
 }  // namespace
 
 // ----------------------------------------------------------------------
@@ -68,21 +69,21 @@ Setting::T settingOfStep(SetupStep::T step) {
 
 KissCamV2Mgr::KissCamV2Mgr(const char* const compName)
     : KissCamV2MgrComponentBase(compName),
-      m_setupState(SetupState::NOT_SETUP),
       m_operation(Operation::NONE),
-      m_commandedMode(Mode::SLEEP),
+      m_expectedMode(Mode::SLEEP),
+      m_modeKnown(false),
+      m_registersWritten(false),
       m_responsePending(false),
       m_pendingOpCode(0),
       m_pendingCmdSeq(0),
       m_pendingCmd(0),
       m_ticksWaiting(0),
-      m_setupStep(SetupStep::PING_MCU),
-      m_exposureSent(0),
-      m_exposure(0),
-      m_modeSent(CaptureMode::SD),
       m_pingType(PingType::MCU),
       m_captureSlot(Slot::SLOT_0),
       m_captureTestPattern(TestPattern::OFF),
+      m_captureMode(Mode::SD),
+      m_exposureSent(0),
+      m_exposure(0),
       m_downloadPhase(DL_FIRST_LINE),
       m_downloadSlot(Slot::SLOT_0),
       m_downloadFirstSlot(Slot::SLOT_0),
@@ -101,8 +102,6 @@ KissCamV2Mgr::KissCamV2Mgr(const char* const compName)
       m_powerOnMatch(0),
       m_runQueued(false),
       m_tickCount(0),
-      m_modeDirty(false),
-      m_exposureDirty(false),
       m_exchanges(0),
       m_cameraErrors(0),
       m_timeouts(0),
@@ -118,6 +117,9 @@ KissCamV2Mgr::KissCamV2Mgr(const char* const compName)
     (void)::memset(this->m_rx, 0, sizeof this->m_rx);
     (void)::memset(this->m_strayHead, 0, sizeof this->m_strayHead);
     (void)::memset(this->m_drops, 0, sizeof this->m_drops);
+    for (FwSizeType i = 0; i < SLOT_COUNT; i++) {
+        this->m_slotExposure[i] = KissCam::EXPOSURE_UNKNOWN;
+    }
 }
 
 KissCamV2Mgr::~KissCamV2Mgr() {}
@@ -159,74 +161,61 @@ void KissCamV2Mgr::run_handler(FwIndexType portNum, U32 context) {
 // Handler implementations for commands
 // ----------------------------------------------------------------------
 
-void KissCamV2Mgr::SETUP_CAMERA_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
-    if (!this->acceptCommand(opCode, cmdSeq, Operation::SETUP_CAMERA, Admission::ANY_STATE)) {
-        return;
-    }
-    {
-        Os::ScopeLock lock(this->m_lock);
-        this->m_modeDirty = false;
-        this->m_exposureDirty = false;
-    }
-    this->log_ACTIVITY_LO_SetupStarted();
-    this->log_WARNING_LO_FrameDiscarded_ThrottleClear();
-    this->log_WARNING_HI_QueueOverflow_ThrottleClear();
-    this->setSetupState(SetupState::SETTING_UP);
-    this->sendSetupStep(SetupStep::PING_MCU);
-}
-
-void KissCamV2Mgr::SLEEP_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
-    if (!this->acceptCommand(opCode, cmdSeq, Operation::SLEEP, Admission::ANY_STATE)) {
-        return;
-    }
-    if (!this->sendFrame(CMD_SET_MODE, static_cast<U8>(Mode::SLEEP), 0, 0, 0)) {
-        this->exchangeFailed(FailCause::SEND_FAILED);
-    }
-}
-
 void KissCamV2Mgr::PING_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const KissCam::PingType& pingType) {
-    if (!this->acceptCommand(opCode, cmdSeq, Operation::PING, Admission::ANY_STATE)) {
+    if (!this->acceptCommand(opCode, cmdSeq, Operation::PING)) {
         return;
     }
     this->m_pingType = pingType.e;
-    if (!this->sendFrame(CMD_PING, static_cast<U8>(pingType.e), 0, 0, 0)) {
-        this->exchangeFailed(FailCause::SEND_FAILED);
-    }
+    this->startExchange(CMD_PING, static_cast<U8>(pingType.e), 0, 0, 0);
 }
 
 void KissCamV2Mgr::CAPTURE_cmdHandler(FwOpcodeType opCode,
                                       U32 cmdSeq,
                                       const KissCam::Slot& slot,
+                                      const KissCam::CaptureMode& mode,
+                                      U16 exposure,
                                       const KissCam::TestPattern& testPattern) {
-    if (!this->acceptCommand(opCode, cmdSeq, Operation::CAPTURE, Admission::READY_ONLY)) {
+    if (!this->acceptCommand(opCode, cmdSeq, Operation::CAPTURE)) {
         return;
     }
-    if (!this->slotAllowed(Operation::CAPTURE, slot.e)) {
+    if (!this->exposureInRange(exposure)) {
+        this->respond(Fw::CmdResponse::EXECUTION_ERROR);
+        this->endOperation();
+        return;
+    }
+    if (!this->slotAllowed(Operation::CAPTURE, mode.e, slot.e)) {
         return;
     }
     this->m_captureSlot = slot.e;
     this->m_captureTestPattern = testPattern.e;
-    if (!this->sendFrame(CMD_CAPTURE, static_cast<U8>(slot.e), static_cast<U8>(testPattern.e), 0, 0)) {
-        this->exchangeFailed(FailCause::SEND_FAILED);
+    this->m_captureMode = static_cast<Mode::T>(mode.e);
+    this->m_exposureSent = exposure;
+    if (this->m_modeKnown && (this->m_expectedMode == this->m_captureMode)) {
+        // already in the requested mode: no Set Mode, so that earlier register writes survive
+        this->startExchange(CMD_SET_EXPOSURE, highByte(exposure), lowByte(exposure), 0, 0);
+    } else {
+        this->startExchange(CMD_SET_MODE, static_cast<U8>(this->m_captureMode), 0, 0, 0);
     }
 }
 
 void KissCamV2Mgr::DOWNLOAD_cmdHandler(FwOpcodeType opCode,
                                        U32 cmdSeq,
                                        const KissCam::Slot& slot,
+                                       const KissCam::CaptureMode& mode,
                                        const KissCam::Resolution& resolution,
                                        FwDpPriorityType priority) {
-    if (!this->acceptCommand(opCode, cmdSeq, Operation::DOWNLOAD, Admission::READY_ONLY)) {
+    if (!this->acceptCommand(opCode, cmdSeq, Operation::DOWNLOAD)) {
         return;
     }
-    if (!this->slotAllowed(Operation::DOWNLOAD, slot.e)) {
+    if (!this->slotAllowed(Operation::DOWNLOAD, mode.e, slot.e)) {
         return;
     }
     // SD and Zoom images occupy the commanded slot; an HD image occupies slots 0..3 as quadrants
-    const bool hd = (this->m_commandedMode == Mode::HD);
+    const bool hd = (mode.e == CaptureMode::HD);
     const bool preview = (resolution.e == Resolution::PREVIEW);
     this->m_downloadSlot = slot.e;
     this->m_downloadFirstSlot = hd ? Slot::SLOT_0 : slot.e;
+    this->m_downloadImageMode = static_cast<Mode::T>(mode.e);
     this->m_downloadResolution = resolution.e;
     this->m_linesPerSlot = preview ? PREVIEW_LINES : FULL_LINES;
     this->m_pixelsPerLine = preview ? PREVIEW_PIXELS : FULL_PIXELS;
@@ -250,8 +239,8 @@ void KissCamV2Mgr::DOWNLOAD_cmdHandler(FwOpcodeType opCode,
     this->requestLine();
 }
 
-bool KissCamV2Mgr::slotAllowed(Operation::T operation, Slot::T slot) {
-    if ((this->m_commandedMode == Mode::HD) && (slot != Slot::SLOT_0)) {
+bool KissCamV2Mgr::slotAllowed(Operation::T operation, CaptureMode::T mode, Slot::T slot) {
+    if ((mode == CaptureMode::HD) && (slot != Slot::SLOT_0)) {
         this->log_WARNING_LO_CommandRejected(operation, RejectCause::HD_SLOT);
         this->respond(Fw::CmdResponse::EXECUTION_ERROR);
         this->endOperation();
@@ -278,12 +267,26 @@ void KissCamV2Mgr::DOWNLOAD_ABORT_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
 }
 
 void KissCamV2Mgr::READ_REGISTER_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U16 address) {
-    if (!this->acceptCommand(opCode, cmdSeq, Operation::READ_REGISTER, Admission::READY_ONLY)) {
+    if (!this->acceptCommand(opCode, cmdSeq, Operation::READ_REGISTER)) {
         return;
     }
-    if (!this->sendFrame(CMD_READ_REGISTER, highByte(address), lowByte(address), 0, 0)) {
-        this->exchangeFailed(FailCause::SEND_FAILED);
+    this->startExchange(CMD_READ_REGISTER, highByte(address), lowByte(address), 0, 0);
+}
+
+void KissCamV2Mgr::SET_MODE_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const KissCam::Mode& mode) {
+    if (!this->acceptCommand(opCode, cmdSeq, Operation::SET_MODE)) {
+        return;
     }
+    this->log_WARNING_LO_FrameDiscarded_ThrottleClear();
+    this->log_WARNING_HI_QueueOverflow_ThrottleClear();
+    this->startExchange(CMD_SET_MODE, static_cast<U8>(mode.e), 0, 0, 0);
+}
+
+void KissCamV2Mgr::WRITE_REGISTER_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U16 address, U16 value) {
+    if (!this->acceptCommand(opCode, cmdSeq, Operation::WRITE_REGISTER)) {
+        return;
+    }
+    this->startExchange(CMD_WRITE_REGISTER, highByte(address), lowByte(address), highByte(value), lowByte(value));
 }
 
 // ----------------------------------------------------------------------
@@ -323,26 +326,6 @@ void KissCamV2Mgr::runInternal_internalInterfaceHandler() {
         }
     }
 
-    // Deferred parameter push, only while READY and idle
-    if ((this->m_setupState == SetupState::READY) && (this->m_operation == Operation::NONE)) {
-        bool modeDirty = false;
-        bool exposureDirty = false;
-        {
-            Os::ScopeLock lock(this->m_lock);
-            modeDirty = this->m_modeDirty;
-            exposureDirty = this->m_exposureDirty;
-            this->m_modeDirty = false;
-            this->m_exposureDirty = false;
-        }
-        if (modeDirty) {
-            this->setOperation(Operation::PARAMETER_PUSH);
-            this->sendSetupStep(SetupStep::SET_MODE);
-        } else if (exposureDirty) {
-            this->setOperation(Operation::PARAMETER_PUSH);
-            this->sendSetupStep(SetupStep::SET_EXPOSURE);
-        }
-    }
-
     // Periodic re-write of the component state and counter channels
     if ((this->m_tickCount % static_cast<U32>(KissCamConfig::TLM_PERIOD_TICKS)) == 0) {
         this->writeStateChannels();
@@ -373,16 +356,6 @@ void KissCamV2Mgr::runInternal_overflowHook() {
     this->countDrop(QueueInput::RUN_TICK);
 }
 
-void KissCamV2Mgr::SETUP_CAMERA_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
-    this->countDrop(QueueInput::COMMAND);
-    this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
-}
-
-void KissCamV2Mgr::SLEEP_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
-    this->countDrop(QueueInput::COMMAND);
-    this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
-}
-
 void KissCamV2Mgr::PING_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
@@ -408,28 +381,24 @@ void KissCamV2Mgr::READ_REGISTER_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void KissCamV2Mgr::parameterUpdated(FwPrmIdType id) {
-    Os::ScopeLock lock(this->m_lock);
-    if (id == PARAMID_CAMERA_MODE) {
-        this->m_modeDirty = true;
-    } else if (id == PARAMID_EXPOSURE) {
-        this->m_exposureDirty = true;
-    }
+void KissCamV2Mgr::SET_MODE_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+    this->countDrop(QueueInput::COMMAND);
+    this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
+}
+
+void KissCamV2Mgr::WRITE_REGISTER_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+    this->countDrop(QueueInput::COMMAND);
+    this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
 // ----------------------------------------------------------------------
 // Command admission and operation bookkeeping
 // ----------------------------------------------------------------------
 
-bool KissCamV2Mgr::acceptCommand(FwOpcodeType opCode, U32 cmdSeq, Operation::T operation, Admission admission) {
+bool KissCamV2Mgr::acceptCommand(FwOpcodeType opCode, U32 cmdSeq, Operation::T operation) {
     if (this->m_operation != Operation::NONE) {
         this->log_WARNING_LO_CommandRejected(operation, RejectCause::BUSY);
         this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
-        return false;
-    }
-    if ((admission == Admission::READY_ONLY) && (this->m_setupState != SetupState::READY)) {
-        this->log_WARNING_LO_CommandRejected(operation, RejectCause::NOT_READY);
-        this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::EXECUTION_ERROR);
         return false;
     }
     this->m_responsePending = true;
@@ -456,13 +425,6 @@ void KissCamV2Mgr::endOperation() {
     this->m_pendingCmd = 0;
     this->m_abortRequested = false;
     this->setOperation(Operation::NONE);
-}
-
-void KissCamV2Mgr::setSetupState(SetupState::T state) {
-    if (this->m_setupState != state) {
-        this->m_setupState = state;
-        this->tlmWrite_SetupState(state);
-    }
 }
 
 void KissCamV2Mgr::setOperation(Operation::T operation) {
@@ -502,39 +464,29 @@ bool KissCamV2Mgr::sendFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4) {
     return true;
 }
 
-void KissCamV2Mgr::exchangeFailed(FailCause::T cause) {
+void KissCamV2Mgr::exchangeFailed(FailCause cause) {
+    if ((this->m_pendingCmd == CMD_SET_MODE) && (cause == FailCause::TIMEOUT)) {
+        // the camera may or may not have changed mode: the next reply sets the expected mode
+        this->m_modeKnown = false;
+    }
+    if ((this->m_pendingCmd == CMD_CAPTURE) && (cause != FailCause::CAMERA_ERROR)) {
+        // the Capture frame left and was not refused: the camera may hold a new image at an unconfirmed exposure
+        this->recordSlotExposure(static_cast<U16>(EXPOSURE_UNKNOWN));
+    }
     this->m_pendingCmd = 0;
     // a reply left incomplete by the failed exchange must not frame the next one
     this->discardPartialFrame(DiscardCause::MALFORMED);
     switch (this->m_operation) {
-        case Operation::SETUP_CAMERA:
-            this->log_WARNING_HI_SetupFailed(this->m_setupStep, cause);
-            this->setSetupState(SetupState::NOT_SETUP);
-            this->respond(Fw::CmdResponse::EXECUTION_ERROR);
-            this->endOperation();
-            break;
-        case Operation::PARAMETER_PUSH:
-            this->log_WARNING_HI_SettingPushFailed(settingOfStep(this->m_setupStep), cause);
-            this->setSetupState(SetupState::NOT_SETUP);
-            this->endOperation();
-            break;
-        case Operation::SLEEP:
-            this->setSetupState(SetupState::NOT_SETUP);
-            this->respond(Fw::CmdResponse::EXECUTION_ERROR);
-            this->endOperation();
-            break;
         case Operation::DOWNLOAD:
-            if ((cause == FailCause::MODE_MISMATCH) || (cause == FailCause::CAMERA_RESTART)) {
-                this->setSetupState(SetupState::NOT_SETUP);
-            }
             if (cause == FailCause::SEND_FAILED) {
                 this->failDownload(DownloadFailCause::SEND_FAILED);
             } else if (cause == FailCause::CAMERA_RESTART) {
                 this->failDownload(DownloadFailCause::CAMERA_RESTART);
+            } else if (cause == FailCause::MODE_MISMATCH) {
+                this->failDownload(DownloadFailCause::LINE_FAILED);
             } else if (this->m_abortRequested) {
                 this->finishDownload(false);
-            } else if ((cause == FailCause::MODE_MISMATCH) ||
-                       (this->m_lineAttempt >= static_cast<U8>(KissCamConfig::LINE_RETRIES))) {
+            } else if (this->m_lineAttempt >= static_cast<U8>(KissCamConfig::LINE_RETRIES)) {
                 this->failDownload(DownloadFailCause::LINE_FAILED);
             } else {
                 this->m_lineAttempt++;
@@ -547,9 +499,8 @@ void KissCamV2Mgr::exchangeFailed(FailCause::T cause) {
         case Operation::PING:
         case Operation::CAPTURE:
         case Operation::READ_REGISTER:
-            if ((cause == FailCause::MODE_MISMATCH) || (cause == FailCause::CAMERA_RESTART)) {
-                this->setSetupState(SetupState::NOT_SETUP);
-            }
+        case Operation::SET_MODE:
+        case Operation::WRITE_REGISTER:
             this->respond(Fw::CmdResponse::EXECUTION_ERROR);
             this->endOperation();
             break;
@@ -651,16 +602,17 @@ void KissCamV2Mgr::powerOnLineReceived() {
     // stray bytes before the line are their own discard; the line is one discard of 21 bytes (REQ-020)
     this->discardStrayBefore(POWER_ON_LINE_SIZE);
     this->flushStray();
-    // nothing else while the camera was not set up
-    if (this->m_setupState == SetupState::NOT_SETUP) {
-        return;
-    }
-    this->log_WARNING_HI_CameraRestarted(this->m_operation);
-    this->m_commandedMode = Mode::SLEEP;
+    // the camera is in Sleep with its sensor registers reset; images already captured stay in its memory
+    this->m_expectedMode = Mode::SLEEP;
+    this->m_modeKnown = true;
+    this->m_registersWritten = false;
+    this->tlmWrite_CameraMode(Mode::SLEEP);
     if (this->m_operation != Operation::NONE) {
+        this->log_WARNING_HI_CameraRestarted(this->m_operation);
         this->exchangeFailed(FailCause::CAMERA_RESTART);
+    } else {
+        this->log_ACTIVITY_HI_CameraPoweredOn();
     }
-    this->setSetupState(SetupState::NOT_SETUP);
 }
 
 void KissCamV2Mgr::discardPartialFrame(DiscardCause::T cause) {
@@ -707,26 +659,25 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
             this->discard(DiscardCause::WRONG_COMMAND, frame, headSize, bytes);
             return;
         }
-        if (payload[1] >= ErrorType::NUM_CONSTANTS) {
+        if ((payload[1] >= ErrorType::NUM_CONSTANTS) || (modeByte >= Mode::NUM_CONSTANTS)) {
             this->discard(DiscardCause::MALFORMED, frame, headSize, bytes);
             return;
         }
         const ErrorType::T errorType = static_cast<ErrorType::T>(payload[1]);
         const U8 count = payload[2];
+        const Mode::T reported = static_cast<Mode::T>(modeByte);
         this->log_WARNING_HI_CameraError(this->m_operation, cmd, errorType, count);
         this->tlmWrite_LastCameraError(CameraErrorInfo(cmd, errorType, count));
         this->tlmWrite_CameraInvalidCmds(count);
         this->m_cameraErrors++;
         this->tlmWrite_CameraErrors(this->m_cameraErrors);
-        FailCause::T cause = FailCause::CAMERA_ERROR;
-        if (modeByte < Mode::NUM_CONSTANTS) {
-            const Mode::T reported = static_cast<Mode::T>(modeByte);
-            this->tlmWrite_CameraMode(reported);
-            // a refused Set Mode may report the mode the camera stayed in or the requested one
-            const bool requested = (cmd == CMD_SET_MODE) && (modeByte == this->m_pendingParams[0]);
-            if ((!requested) && this->modeMismatch(this->m_commandedMode, reported)) {
-                cause = FailCause::MODE_MISMATCH;
-            }
+        this->tlmWrite_CameraMode(reported);
+        FailCause cause = FailCause::CAMERA_ERROR;
+        if ((cmd == CMD_SET_MODE) && (modeByte == this->m_pendingParams[0])) {
+            // a refused Set Mode may report the requested mode: which mode the camera is in is not known
+            this->m_modeKnown = false;
+        } else if (this->modeMismatch(reported)) {
+            cause = FailCause::MODE_MISMATCH;
         }
         this->exchangeFailed(cause);
         return;
@@ -761,9 +712,12 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
     }
     const Mode::T reported = static_cast<Mode::T>(modeByte);
     this->tlmWrite_CameraMode(reported);
-    const Mode::T commanded =
-        (cmd == CMD_SET_MODE) ? static_cast<Mode::T>(this->m_pendingParams[0]) : this->m_commandedMode;
-    if (this->modeMismatch(commanded, reported)) {
+    if (cmd == CMD_SET_MODE) {
+        // the acknowledgement of Set Mode reports the mode just commanded
+        this->m_expectedMode = static_cast<Mode::T>(this->m_pendingParams[0]);
+        this->m_modeKnown = true;
+    }
+    if (this->modeMismatch(reported)) {
         this->exchangeFailed(FailCause::MODE_MISMATCH);
         return;
     }
@@ -773,13 +727,19 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
     this->handleReply(cmd, reported, payload, length);
 }
 
-bool KissCamV2Mgr::modeMismatch(Mode::T commanded, Mode::T reported) {
-    if ((this->m_setupState != SetupState::READY) || (this->m_operation == Operation::SLEEP) ||
-        (reported == commanded)) {
-        return false;
+bool KissCamV2Mgr::modeMismatch(Mode::T reported) {
+    const bool mismatch = this->m_modeKnown && (reported != this->m_expectedMode);
+    if (mismatch) {
+        this->log_WARNING_HI_ModeMismatch(this->m_expectedMode, reported);
+        if (this->m_registersWritten) {
+            // the camera changed mode or restarted on its own: its registers were reset
+            this->m_registersWritten = false;
+            this->log_WARNING_LO_RegisterWritesLost(reported);
+        }
     }
-    this->log_WARNING_HI_ModeMismatch(commanded, reported);
-    return true;
+    this->m_expectedMode = reported;
+    this->m_modeKnown = true;
+    return mismatch;
 }
 
 void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 length) {
@@ -792,40 +752,32 @@ void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 
             this->tlmWrite_CameraValidCmds(validCmds);
             this->tlmWrite_CameraInvalidCmds(invalidCmds);
             this->tlmWrite_CameraUptime(uptime);
-            if (this->m_operation == Operation::PING) {
-                this->log_ACTIVITY_LO_PingReply(this->m_pingType, validCmds, invalidCmds, uptime);
-                this->respond(Fw::CmdResponse::OK);
-                this->endOperation();
-            } else if (this->m_setupStep == SetupStep::PING_MCU) {
-                this->sendSetupStep(SetupStep::SET_MODE);
-            } else {
-                this->finishSetupOrPush();
-            }
+            this->log_ACTIVITY_LO_PingReply(this->m_pingType, validCmds, invalidCmds, uptime);
+            this->respond(Fw::CmdResponse::OK);
+            this->endOperation();
             break;
         }
-        case CMD_SET_MODE: {
-            const Mode::T mode = static_cast<Mode::T>(this->m_pendingParams[0]);
-            this->m_commandedMode = mode;
-            if (this->m_operation == Operation::SLEEP) {
-                this->log_ACTIVITY_HI_SleepEntered();
-                this->setSetupState(SetupState::NOT_SETUP);
+        case CMD_SET_MODE:
+            if (this->m_registersWritten) {
+                this->m_registersWritten = false;
+                this->log_WARNING_LO_RegisterWritesLost(reported);
+            }
+            this->log_ACTIVITY_HI_ModeSet(reported);
+            if (this->m_operation == Operation::CAPTURE) {
+                this->startExchange(CMD_SET_EXPOSURE, highByte(this->m_exposureSent), lowByte(this->m_exposureSent), 0,
+                                    0);
+            } else {
                 this->respond(Fw::CmdResponse::OK);
                 this->endOperation();
-            } else {
-                this->log_ACTIVITY_HI_SettingApplied(Setting::CAMERA_MODE, static_cast<U16>(mode));
-                this->sendSetupStep(SetupStep::SET_EXPOSURE);
             }
             break;
-        }
         case CMD_SET_EXPOSURE:
-            this->log_ACTIVITY_HI_SettingApplied(Setting::EXPOSURE, this->m_exposureSent);
+            FW_ASSERT(this->m_operation == Operation::CAPTURE, static_cast<FwAssertArgType>(this->m_operation));
             this->m_exposure = this->m_exposureSent;
             this->tlmWrite_Exposure(this->m_exposure);
-            if (this->m_operation == Operation::SETUP_CAMERA) {
-                this->sendSetupStep(SetupStep::PING_SENSOR);
-            } else {
-                this->finishSetupOrPush();
-            }
+            // this reply reported the requested mode: the camera is not in Sleep (REQ-036)
+            this->startExchange(CMD_CAPTURE, static_cast<U8>(this->m_captureSlot),
+                                static_cast<U8>(this->m_captureTestPattern), 0, 0);
             break;
         case CMD_READ_REGISTER: {
             const U16 address = readU16(&payload[0]);
@@ -836,10 +788,23 @@ void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 
             this->endOperation();
             break;
         }
+        case CMD_WRITE_REGISTER: {
+            // the ACK carries no payload: address and value are those sent
+            const U16 address = readU16(&this->m_pendingParams[0]);
+            const U16 value = readU16(&this->m_pendingParams[2]);
+            this->m_registersWritten = true;
+            this->log_ACTIVITY_HI_RegisterWritten(address, value);
+            this->tlmWrite_RegisterWritten(RegisterValue(address, value));
+            this->respond(Fw::CmdResponse::OK);
+            this->endOperation();
+            break;
+        }
         case CMD_CAPTURE: {
-            // the ACK carries no exposure: the one used is the last the camera acknowledged (REQ-033)
+            // the ACK carries no exposure: the one used is the one Set Exposure acknowledged (REQ-033)
             this->log_ACTIVITY_HI_CaptureComplete(this->m_captureSlot, this->m_captureTestPattern, this->m_exposure,
                                                   reported);
+            // an HD capture fills the four slots
+            this->recordSlotExposure(this->m_exposure);
             this->m_imagesCaptured++;
             this->tlmWrite_ImagesCaptured(this->m_imagesCaptured);
             this->respond(Fw::CmdResponse::OK);
@@ -848,7 +813,7 @@ void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 
         }
         case CMD_DOWNLOAD:
             if (this->m_downloadPhase == DL_FIRST_LINE) {
-                this->writeImageHeader(reported);
+                this->writeImageHeader();
             }
             this->storeLine(payload, length);
             break;
@@ -859,90 +824,49 @@ void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 
 }
 
 // ----------------------------------------------------------------------
-// Set-up, parameter push, download sequencing
+// Capture and download sequencing
 // ----------------------------------------------------------------------
 
-void KissCamV2Mgr::sendSetupStep(SetupStep::T step) {
-    this->m_setupStep = step;
-    if ((step == SetupStep::SET_EXPOSURE) && !this->takeExposureParameter()) {
-        return;
-    }
-    bool sent = false;
-    switch (step) {
-        case SetupStep::PING_MCU:
-            sent = this->sendFrame(CMD_PING, static_cast<U8>(PingType::MCU), 0, 0, 0);
-            break;
-        case SetupStep::PING_SENSOR:
-            sent = this->sendFrame(CMD_PING, static_cast<U8>(PingType::MCU_AND_SENSOR), 0, 0, 0);
-            break;
-        case SetupStep::SET_MODE: {
-            Fw::ParamValid valid;  // an INVALID parameter reads as its FPP default, which is a legal mode
-            this->m_modeSent = this->paramGet_CAMERA_MODE(valid).e;
-            sent = this->sendFrame(CMD_SET_MODE, static_cast<U8>(this->m_modeSent), 0, 0, 0);
-            break;
-        }
-        case SetupStep::SET_EXPOSURE:
-            sent =
-                this->sendFrame(CMD_SET_EXPOSURE, highByte(this->m_exposureSent), lowByte(this->m_exposureSent), 0, 0);
-            break;
-        default:
-            FW_ASSERT(0, static_cast<FwAssertArgType>(step));
-            break;
-    }
-    if (!sent) {
+void KissCamV2Mgr::startExchange(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4) {
+    if (!this->sendFrame(cmd, p1, p2, p3, p4)) {
         this->exchangeFailed(FailCause::SEND_FAILED);
     }
-}
-
-bool KissCamV2Mgr::takeExposureParameter() {
-    Fw::ParamValid valid;  // an INVALID parameter reads as its FPP default, which is in range
-    const U16 exposure = this->paramGet_EXPOSURE(valid);
-    if (this->exposureInRange(exposure)) {
-        this->m_exposureSent = exposure;
-        return true;
-    }
-    if (this->m_operation == Operation::SETUP_CAMERA) {
-        this->log_WARNING_HI_SetupFailed(SetupStep::SET_EXPOSURE, FailCause::OUT_OF_RANGE);
-        this->setSetupState(SetupState::NOT_SETUP);
-        this->respond(Fw::CmdResponse::EXECUTION_ERROR);
-    } else {
-        // a refused push ends without a frame; the applied value stands and READY is kept
-    }
-    this->endOperation();
-    return false;
-}
-
-void KissCamV2Mgr::finishSetupOrPush() {
-    if (this->m_operation == Operation::SETUP_CAMERA) {
-        this->log_ACTIVITY_HI_SetupComplete(this->m_modeSent, this->m_exposureSent);
-        this->setSetupState(SetupState::READY);
-        this->respond(Fw::CmdResponse::OK);
-    }
-    this->endOperation();
 }
 
 bool KissCamV2Mgr::exposureInRange(U16 exposure) {
     if ((exposure < static_cast<U16>(KissCamConfig::EXPOSURE_MIN)) ||
         (exposure > static_cast<U16>(KissCamConfig::EXPOSURE_MAX))) {
-        this->log_WARNING_LO_SettingRejected(Setting::EXPOSURE, exposure, static_cast<U16>(KissCamConfig::EXPOSURE_MIN),
-                                             static_cast<U16>(KissCamConfig::EXPOSURE_MAX));
+        this->log_WARNING_LO_ExposureRejected(exposure, static_cast<U16>(KissCamConfig::EXPOSURE_MIN),
+                                              static_cast<U16>(KissCamConfig::EXPOSURE_MAX));
         return false;
     }
     return true;
 }
 
-void KissCamV2Mgr::writeImageHeader(Mode::T reported) {
-    // the image mode is the mode byte of the first line reply; HD quadrants double both dimensions
+void KissCamV2Mgr::recordSlotExposure(U16 exposure) {
+    const bool hd = (this->m_captureMode == Mode::HD);
+    const FwSizeType first = hd ? 0 : static_cast<FwSizeType>(this->m_captureSlot);
+    const FwSizeType last = hd ? (SLOT_COUNT - 1) : first;
+    FW_ASSERT(last < SLOT_COUNT, static_cast<FwAssertArgType>(last));
+    for (FwSizeType i = first; i <= last; i++) {
+        this->m_slotExposure[i] = exposure;
+    }
+}
+
+void KissCamV2Mgr::writeImageHeader() {
+    // the image mode is the DOWNLOAD argument; HD quadrants double both dimensions
     const bool hd = (this->m_linesExpected > this->m_linesPerSlot);
     const U16 sides = hd ? 2 : 1;
-    this->m_downloadImageMode = reported;
-    const ImageHeader header(this->m_downloadSlot, reported, this->m_downloadResolution,
+    const FwSizeType slot = static_cast<FwSizeType>(this->m_downloadFirstSlot);
+    FW_ASSERT(slot < SLOT_COUNT, static_cast<FwAssertArgType>(slot));
+    const ImageHeader header(this->m_downloadSlot, this->m_downloadImageMode, this->m_downloadResolution,
                              static_cast<U16>(this->m_pixelsPerLine * sides),
-                             static_cast<U16>(this->m_linesPerSlot * sides), this->m_exposure, this->m_linesExpected);
+                             static_cast<U16>(this->m_linesPerSlot * sides), this->m_slotExposure[slot],
+                             this->m_linesExpected);
     const Fw::SerializeStatus status = this->m_container.serializeRecord_ImageHeader(header);
     FW_ASSERT(status == Fw::FW_SERIALIZE_OK, static_cast<FwAssertArgType>(status));
     this->m_downloadPhase = DL_LINES;
-    this->log_ACTIVITY_LO_DownloadStarted(this->m_downloadSlot, reported, this->m_downloadResolution,
+    this->log_ACTIVITY_LO_DownloadStarted(this->m_downloadSlot, this->m_downloadImageMode, this->m_downloadResolution,
                                           this->m_linesExpected);
 }
 
@@ -952,9 +876,7 @@ void KissCamV2Mgr::requestLine() {
         static_cast<U8>(static_cast<U16>(this->m_downloadFirstSlot) + this->m_linesReceived / this->m_linesPerSlot);
     const U16 line = static_cast<U16>(this->m_linesReceived % this->m_linesPerSlot);
     const U8 preview = (this->m_downloadResolution == Resolution::PREVIEW) ? 1 : 0;
-    if (!this->sendFrame(CMD_DOWNLOAD, slot, preview, highByte(line), lowByte(line))) {
-        this->exchangeFailed(FailCause::SEND_FAILED);
-    }
+    this->startExchange(CMD_DOWNLOAD, slot, preview, highByte(line), lowByte(line));
 }
 
 void KissCamV2Mgr::storeLine(const U8* payload, U16 length) {
@@ -1018,7 +940,6 @@ void KissCamV2Mgr::failDownload(DownloadFailCause::T cause) {
 // ----------------------------------------------------------------------
 
 void KissCamV2Mgr::writeStateChannels() {
-    this->tlmWrite_SetupState(this->m_setupState);
     this->tlmWrite_CurrentOperation(this->m_operation);
 }
 

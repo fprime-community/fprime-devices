@@ -15,6 +15,9 @@ namespace KissCam {
 
 // Definitions for the static constants that are odr-used by the gtest assertions
 const U16 KissCamV2MgrTester::DEFAULT_EXPOSURE;
+const U16 KissCamV2MgrTester::UNKNOWN_EXPOSURE;
+const U8 KissCamV2MgrTester::CMD_SET_MODE;
+const U8 KissCamV2MgrTester::CMD_SET_EXPOSURE;
 const U8 KissCamV2MgrTester::FRAME_SIZE;
 const FwSizeType KissCamV2MgrTester::MAX_REPLY;
 
@@ -36,7 +39,6 @@ KissCamV2MgrTester::KissCamV2MgrTester()
       component("KissCamV2Mgr"),
       m_lastFrameSize(0),
       m_frameCount(0),
-      m_setupStateAtClear(SetupState::NOT_SETUP),
       m_sendStatus(Drv::ByteStreamStatus::OP_OK),
       m_productGetStatus(Fw::Success::SUCCESS),
       m_productGetShrink(0) {
@@ -45,7 +47,6 @@ KissCamV2MgrTester::KissCamV2MgrTester()
     ::memset(this->m_dpStore, 0, sizeof this->m_dpStore);
     this->initComponents();
     this->connectPorts();
-    this->component.loadParameters();
 }
 
 KissCamV2MgrTester::~KissCamV2MgrTester() {
@@ -181,37 +182,6 @@ void KissCamV2MgrTester::assertFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4, U32 exp
     }
 }
 
-void KissCamV2MgrTester::setExposure(U16 value) {
-    this->paramSet_EXPOSURE(value, Fw::ParamValid::VALID);
-    this->paramSend_EXPOSURE(0, 0);
-    ASSERT_EQ(this->cmdResponseHistory->at(this->cmdResponseHistory->size() - 1).response,
-              Fw::CmdResponse(Fw::CmdResponse::OK));
-    this->cmdResponseHistory->clear();
-}
-
-void KissCamV2MgrTester::setCameraMode(CaptureMode::T mode) {
-    this->paramSet_CAMERA_MODE(mode, Fw::ParamValid::VALID);
-    this->paramSend_CAMERA_MODE(0, 0);
-    ASSERT_EQ(this->cmdResponseHistory->at(this->cmdResponseHistory->size() - 1).response,
-              Fw::CmdResponse(Fw::CmdResponse::OK));
-    this->cmdResponseHistory->clear();
-}
-
-void KissCamV2MgrTester::clearHistory() {
-    if (this->tlmHistory_SetupState->size() > 0) {
-        this->m_setupStateAtClear = this->tlmHistory_SetupState->at(this->tlmHistory_SetupState->size() - 1).arg.e;
-    }
-    KissCamV2MgrGTestBase::clearHistory();
-}
-
-void KissCamV2MgrTester::assertSetupState(SetupState::T expected) {
-    if (this->tlmHistory_SetupState->size() == 0) {
-        ASSERT_EQ(this->m_setupStateAtClear, expected);
-    } else {
-        ASSERT_EQ(this->tlmHistory_SetupState->at(this->tlmHistory_SetupState->size() - 1).arg, SetupState(expected));
-    }
-}
-
 FwSizeType KissCamV2MgrTester::imageDataSize(FwSizeType lines, FwSizeType pixels) {
     return KissCamV2Mgr::SIZE_OF_ImageHeader_RECORD + lines * KissCamV2Mgr::SIZE_OF_ImageLine_RECORD(pixels + 3);
 }
@@ -220,7 +190,7 @@ void KissCamV2MgrTester::overflowCycle() {
     for (U32 i = 0; i < TEST_INSTANCE_QUEUE_DEPTH; i++) {
         this->invoke_to_pingIn(0, i);
     }
-    this->sendCmd_SLEEP(0, 300);
+    this->sendCmd_SET_MODE(0, 300, Mode::SLEEP);
     const U8 bytes[1] = {0x55};
     ::memcpy(this->m_rxStore, bytes, sizeof bytes);
     Fw::Buffer buffer(this->m_rxStore, sizeof bytes);
@@ -231,30 +201,46 @@ void KissCamV2MgrTester::overflowCycle() {
     this->tick();
 }
 
-void KissCamV2MgrTester::sendSetup(U32 cmdSeq) {
-    this->sendCmd_SETUP_CAMERA(0, cmdSeq);
-    this->dispatch();
-}
-
-void KissCamV2MgrTester::setupNominal(U8 modeByte, U16 exposure) {
+void KissCamV2MgrTester::setMode(U8 modeByte) {
     const U32 base = this->m_frameCount;
-    this->sendSetup();
-    this->assertFrame(CMD_PING, 0, 0, 0, 0, base + 1);
-    this->pingReply(1, 0, 5, MODE_SLEEP);
-    this->assertFrame(CMD_SET_MODE, modeByte, 0, 0, 0, base + 2);
+    this->sendCmd_SET_MODE(0, 0, static_cast<Mode::T>(modeByte));
+    this->dispatch();
+    this->assertFrame(CMD_SET_MODE, modeByte, 0, 0, 0, base + 1);
     this->ack(CMD_SET_MODE, modeByte);
-    this->assertFrame(CMD_SET_EXPOSURE, static_cast<U8>(exposure >> 8), static_cast<U8>(exposure & 0xFF), 0, 0,
-                      base + 3);
-    this->ack(CMD_SET_EXPOSURE, modeByte);
-    this->assertFrame(CMD_PING, 1, 0, 0, 0, base + 4);
-    this->pingReply(5, 0, 6, modeByte);
-    ASSERT_EQ(this->tlmHistory_SetupState->at(this->tlmHistory_SetupState->size() - 1).arg, SetupState::READY);
     this->clearHistory();
 }
 
-void KissCamV2MgrTester::startDownload(Slot slot, Resolution resolution, U32 cmdSeq, FwDpPriorityType priority) {
+void KissCamV2MgrTester::sendCapture(Slot slot, U8 modeByte, U16 exposure, TestPattern testPattern, U32 cmdSeq) {
+    this->sendCmd_CAPTURE(0, cmdSeq, slot, static_cast<CaptureMode::T>(modeByte), exposure, testPattern);
+    this->dispatch();
+}
+
+void KissCamV2MgrTester::captureNominal(Slot slot, U8 modeByte, U16 exposure, bool expectSetMode) {
     const U32 base = this->m_frameCount;
-    this->sendCmd_DOWNLOAD(0, cmdSeq, slot, resolution, priority);
+    U32 frames = base;
+    this->sendCapture(slot, modeByte, exposure, TestPattern::OFF, 0);
+    if (expectSetMode) {
+        frames++;
+        this->assertFrame(CMD_SET_MODE, modeByte, 0, 0, 0, frames);
+        this->ack(CMD_SET_MODE, modeByte);
+    }
+    frames++;
+    this->assertFrame(CMD_SET_EXPOSURE, static_cast<U8>(exposure >> 8), static_cast<U8>(exposure & 0xFF), 0, 0, frames);
+    this->ack(CMD_SET_EXPOSURE, modeByte);
+    frames++;
+    this->assertFrame(CMD_CAPTURE, static_cast<U8>(slot.e), 0, 0, 0, frames);
+    this->ack(CMD_CAPTURE, modeByte);
+    ASSERT_EVENTS_CaptureComplete_SIZE(1);
+    this->clearHistory();
+}
+
+void KissCamV2MgrTester::startDownload(Slot slot,
+                                       U8 modeByte,
+                                       Resolution resolution,
+                                       U32 cmdSeq,
+                                       FwDpPriorityType priority) {
+    const U32 base = this->m_frameCount;
+    this->sendCmd_DOWNLOAD(0, cmdSeq, slot, static_cast<CaptureMode::T>(modeByte), resolution, priority);
     this->dispatch();
     this->assertFrame(CMD_DOWNLOAD, static_cast<U8>(slot.e), static_cast<U8>(resolution.e), 0, 0, base + 1);
 }
@@ -262,7 +248,7 @@ void KissCamV2MgrTester::startDownload(Slot slot, Resolution resolution, U32 cmd
 void KissCamV2MgrTester::downloadPreviewAtPriority(FwDpPriorityType priority, FwDpPriorityType expected, U32 cmdSeq) {
     this->clearHistory();
     this->m_frameCount = 0;
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, cmdSeq, priority);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, cmdSeq, priority);
     for (U16 line = 0; line < PREVIEW_LINES; line++) {
         this->lineReply(line, PREVIEW_PIXELS, static_cast<U8>(line));
     }
@@ -323,209 +309,140 @@ U32 KissCamV2MgrTester::checkProduct(const KissCam::ImageHeader& expectedHeader,
 // Tests
 // ----------------------------------------------------------------------
 
-void KissCamV2MgrTester::testSetupNominal() {
+void KissCamV2MgrTester::testSetMode() {
     this->tick();  // first tick: initial state channels
-    ASSERT_TLM_SetupState(0, SetupState::NOT_SETUP);
     ASSERT_TLM_CurrentOperation(0, Operation::NONE);
     this->clearHistory();
 
-    this->sendSetup(3);
-    ASSERT_EVENTS_SetupStarted_SIZE(1);
-    ASSERT_TLM_SetupState(0, SetupState::SETTING_UP);
-    ASSERT_TLM_CurrentOperation(0, Operation::SETUP_CAMERA);
-    ASSERT_CMD_RESPONSE_SIZE(0);
-    this->assertFrame(CMD_PING, 0, 0, 0, 0, 1);
-    this->pingReply(1, 0, 5, MODE_SLEEP);
-    ASSERT_EVENTS_PingReply_SIZE(0);  // set-up ping is not reported as a PING command outcome
-    this->assertFrame(CMD_SET_MODE, MODE_SD, 0, 0, 0, 2);
-    this->ack(CMD_SET_MODE, MODE_SD);
-    ASSERT_EVENTS_SettingApplied_SIZE(1);
-    ASSERT_EVENTS_SettingApplied(0, Setting::CAMERA_MODE, 1);
-    this->assertFrame(CMD_SET_EXPOSURE, 0x02, 0xA0, 0, 0, 3);
-    this->ack(CMD_SET_EXPOSURE, MODE_SD);
-    ASSERT_EVENTS_SettingApplied_SIZE(2);
-    ASSERT_EVENTS_SettingApplied(1, Setting::EXPOSURE, DEFAULT_EXPOSURE);
-    ASSERT_CMD_RESPONSE_SIZE(0);
-    this->assertFrame(CMD_PING, 1, 0, 0, 0, 4);
-    this->pingReply(5, 0, 6, MODE_SD);
-
-    ASSERT_EVENTS_SetupComplete_SIZE(1);
-    ASSERT_EVENTS_SetupComplete(0, CaptureMode::SD, DEFAULT_EXPOSURE);
-    ASSERT_EVENTS_SetupFailed_SIZE(0);
-    ASSERT_CMD_RESPONSE_SIZE(1);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SETUP_CAMERA, 3, Fw::CmdResponse::OK);
-    this->assertSetupState(SetupState::READY);
-    ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
-              Operation::NONE);
-    ASSERT_EQ(this->tlmHistory_CameraMode->at(this->tlmHistory_CameraMode->size() - 1).arg, Mode::SD);
-    ASSERT_EQ(this->tlmHistory_Exposure->at(this->tlmHistory_Exposure->size() - 1).arg, DEFAULT_EXPOSURE);
-    ASSERT_EQ(this->tlmHistory_Exchanges->at(this->tlmHistory_Exchanges->size() - 1).arg, 4u);
-    ASSERT_EQ(this->m_frameCount, 4u);
-    // SetupComplete reports the mode that was pushed, not the parameter value at completion
-    this->clearHistory();
-    this->sendSetup(7);
-    this->pingReply(1, 0, 5, MODE_SLEEP);
-    this->ack(CMD_SET_MODE);
-    this->setCameraMode(CaptureMode::HD);
-    this->ack(CMD_SET_EXPOSURE);
-    this->pingReply(5, 0, 6);
-    ASSERT_EVENTS_SetupComplete_SIZE(1);
-    ASSERT_EVENTS_SetupComplete(0, CaptureMode::SD, DEFAULT_EXPOSURE);
-}
-
-void KissCamV2MgrTester::testSetupFailsEachStep() {
-    const U8 cmds[4] = {CMD_PING, CMD_SET_MODE, CMD_SET_EXPOSURE, CMD_PING};
-    const SetupStep::T steps[4] = {SetupStep::PING_MCU, SetupStep::SET_MODE, SetupStep::SET_EXPOSURE,
-                                   SetupStep::PING_SENSOR};
-    for (U32 failAt = 0; failAt < 4; failAt++) {
-        for (U32 byTimeout = 0; byTimeout < 2; byTimeout++) {
-            this->clearHistory();
-            this->m_frameCount = 0;
-            this->sendSetup(failAt);
-            for (U32 step = 0; step < failAt; step++) {
-                switch (cmds[step]) {
-                    case CMD_PING:
-                        this->pingReply(1, 0, 1, (step == 0) ? MODE_SLEEP : MODE_SD);
-                        break;
-                    default:
-                        this->ack(cmds[step]);
-                        break;
-                }
-            }
-            ASSERT_EQ(this->m_frameCount, failAt + 1);
-            ASSERT_EQ(this->m_lastFrame[1], cmds[failAt]);
-            if (byTimeout == 1) {
-                this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
-                ASSERT_EVENTS_ReplyTimeout_SIZE(1);
-                ASSERT_EVENTS_ReplyTimeout(0, Operation::SETUP_CAMERA, cmds[failAt]);
-                ASSERT_EVENTS_SetupFailed(0, steps[failAt], FailCause::TIMEOUT);
-            } else {
-                this->errorReply(cmds[failAt], 0x03, 7);
-                ASSERT_EVENTS_CameraError_SIZE(1);
-                ASSERT_EVENTS_CameraError(0, Operation::SETUP_CAMERA, cmds[failAt], ErrorType::WRONG_MODE, 7);
-                ASSERT_EVENTS_SetupFailed(0, steps[failAt], FailCause::CAMERA_ERROR);
-            }
-            ASSERT_EVENTS_SetupFailed_SIZE(1);
-            ASSERT_EVENTS_SetupComplete_SIZE(0);
-            ASSERT_CMD_RESPONSE_SIZE(1);
-            ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SETUP_CAMERA, failAt, Fw::CmdResponse::EXECUTION_ERROR);
-            ASSERT_EQ(this->tlmHistory_SetupState->at(this->tlmHistory_SetupState->size() - 1).arg,
-                      SetupState::NOT_SETUP);
-            // no further frame after the failure
-            ASSERT_EQ(this->m_frameCount, failAt + 1);
-        }
+    // every mode, Sleep included, from an unknown camera mode and then from each other
+    const U8 modes[5] = {MODE_SD, MODE_HD, MODE_SLEEP, MODE_ZOOM, MODE_ZOOM};
+    for (U32 i = 0; i < 5; i++) {
+        this->clearHistory();
+        this->sendCmd_SET_MODE(0, i, static_cast<Mode::T>(modes[i]));
+        this->dispatch();
+        ASSERT_TLM_CurrentOperation(0, Operation::SET_MODE);
+        ASSERT_CMD_RESPONSE_SIZE(0);
+        this->assertFrame(CMD_SET_MODE, modes[i], 0, 0, 0, i + 1);
+        this->ack(CMD_SET_MODE, modes[i]);
+        ASSERT_EVENTS_ModeSet_SIZE(1);
+        ASSERT_EVENTS_ModeSet(0, static_cast<Mode::T>(modes[i]));
+        ASSERT_EVENTS_ModeMismatch_SIZE(0);
+        ASSERT_TLM_CameraMode(0, static_cast<Mode::T>(modes[i]));
+        ASSERT_TLM_Exchanges(0, i + 1);
+        ASSERT_TLM_CurrentOperation(1, Operation::NONE);
+        ASSERT_CMD_RESPONSE_SIZE(1);
+        ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SET_MODE, i, Fw::CmdResponse::OK);
     }
-    // Out-of-range persisted EXPOSURE fails SET_EXPOSURE locally before any Set Exposure frame
+    // the mode set is the expected mode of the next reply
+    this->sendCmd_PING(0, 10, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_ZOOM);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_PING, 10, Fw::CmdResponse::OK);
+
+    // an acknowledgement reporting another mode than the one sent
     this->clearHistory();
-    this->m_frameCount = 0;
-    this->setExposure(1);
-    this->sendSetup(9);
+    this->sendCmd_SET_MODE(0, 11, Mode::HD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::HD, Mode::SLEEP);
+    ASSERT_EVENTS_ModeSet_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SET_MODE, 11, Fw::CmdResponse::EXECUTION_ERROR);
+    // the reported mode is now the expected one
+    this->sendCmd_PING(0, 12, PingType::MCU);
+    this->dispatch();
     this->pingReply(1, 0, 1, MODE_SLEEP);
-    this->ack(CMD_SET_MODE);
-    ASSERT_EQ(this->m_frameCount, 2u);
-    ASSERT_EVENTS_SettingRejected_SIZE(1);
-    ASSERT_EVENTS_SettingRejected(0, Setting::EXPOSURE, 1, KissCamConfig::EXPOSURE_MIN, KissCamConfig::EXPOSURE_MAX);
-    ASSERT_EVENTS_SetupFailed_SIZE(1);
-    ASSERT_EVENTS_SetupFailed(0, SetupStep::SET_EXPOSURE, FailCause::OUT_OF_RANGE);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SETUP_CAMERA, 9, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
-}
+    ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_PING, 12, Fw::CmdResponse::OK);
 
-void KissCamV2MgrTester::testSetupReentrant() {
-    // after a failed set-up
-    this->sendSetup();
-    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
-    ASSERT_EVENTS_SetupFailed_SIZE(1);
+    // camera error
     this->clearHistory();
-    this->setupNominal();
-    ASSERT_EQ(this->m_frameCount, 5u);
-    // while READY: the full sequence again
-    this->setupNominal();
-    ASSERT_EQ(this->m_frameCount, 9u);
+    this->sendCmd_SET_MODE(0, 13, Mode::SD);
+    this->dispatch();
+    this->errorReply(CMD_SET_MODE, 0x04, 2, MODE_SLEEP);
+    ASSERT_EVENTS_CameraError(0, Operation::SET_MODE, CMD_SET_MODE, ErrorType::SENSOR_PROBLEM, 2);
+    ASSERT_EVENTS_ModeSet_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SET_MODE, 13, Fw::CmdResponse::EXECUTION_ERROR);
+
+    // timeout: the camera may have changed mode or not, so the next reply is not checked
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 14, Mode::SD);
+    this->dispatch();
+    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
+    ASSERT_EVENTS_ReplyTimeout(0, Operation::SET_MODE, CMD_SET_MODE);
+    ASSERT_EVENTS_ModeSet_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SET_MODE, 14, Fw::CmdResponse::EXECUTION_ERROR);
+    this->sendCmd_PING(0, 15, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SD);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_PING, 15, Fw::CmdResponse::OK);
 }
 
-void KissCamV2MgrTester::testNoFramesBeforeSetup() {
+void KissCamV2MgrTester::testNoFramesUntilCommanded() {
     this->tick(3);
     this->invoke_to_drvConnected(0);
     this->dispatch();
-    this->setExposure(10);
-    this->tick(3);
+    this->tick(KissCamConfig::TLM_PERIOD_TICKS);
     ASSERT_EQ(this->m_frameCount, 0u);
-
-    this->sendCmd_CAPTURE(0, 2, Slot::SLOT_1, TestPattern::OFF);
-    this->sendCmd_DOWNLOAD(0, 3, Slot::SLOT_1, Resolution::FULL, 0);
-    this->sendCmd_READ_REGISTER(0, 4, 0x3012);
-    this->dispatch(3);
-    ASSERT_EQ(this->m_frameCount, 0u);
-    ASSERT_EVENTS_CommandRejected_SIZE(3);
-    ASSERT_EVENTS_CommandRejected(0, Operation::CAPTURE, RejectCause::NOT_READY);
-    ASSERT_EVENTS_CommandRejected(1, Operation::DOWNLOAD, RejectCause::NOT_READY);
-    ASSERT_EVENTS_CommandRejected(2, Operation::READ_REGISTER, RejectCause::NOT_READY);
-    ASSERT_CMD_RESPONSE_SIZE(3);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 2, Fw::CmdResponse::EXECUTION_ERROR);
-    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_DOWNLOAD, 3, Fw::CmdResponse::EXECUTION_ERROR);
-    ASSERT_CMD_RESPONSE(2, KissCamV2Mgr::OPCODE_READ_REGISTER, 4, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EVENTS_SIZE(0);
+    ASSERT_CMD_RESPONSE_SIZE(0);
 }
 
-void KissCamV2MgrTester::testSleepAndPingNotSetup() {
-    this->sendCmd_PING(0, 1, PingType::MCU_AND_SENSOR);
-    this->dispatch();
-    this->assertFrame(CMD_PING, 1, 0, 0, 0, 1);
-    this->pingReply(3, 1, 77, MODE_SLEEP);
-    ASSERT_EVENTS_PingReply_SIZE(1);
-    ASSERT_EVENTS_PingReply(0, PingType::MCU_AND_SENSOR, 3, 1, 77);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 1, Fw::CmdResponse::OK);
-
-    // SLEEP success from NOT_SETUP
-    this->sendCmd_SLEEP(0, 2);
-    this->dispatch();
-    this->assertFrame(CMD_SET_MODE, MODE_SLEEP, 0, 0, 0, 2);
-    this->ack(CMD_SET_MODE, MODE_SLEEP);
-    ASSERT_EVENTS_SleepEntered_SIZE(1);
-    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_SLEEP, 2, Fw::CmdResponse::OK);
-    this->assertSetupState(SetupState::NOT_SETUP);
-
-    // SLEEP from READY, success: NOT_SETUP
-    this->setupNominal();
-    this->sendCmd_SLEEP(0, 3);
-    this->dispatch();
-    this->ack(CMD_SET_MODE, MODE_SLEEP);
-    ASSERT_EVENTS_SleepEntered_SIZE(1);
-    ASSERT_EVENTS_ModeMismatch_SIZE(0);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SLEEP, 3, Fw::CmdResponse::OK);
-    this->assertSetupState(SetupState::NOT_SETUP);
-
-    // SLEEP from READY, failure: still NOT_SETUP
-    this->setupNominal();
-    this->sendCmd_SLEEP(0, 4);
-    this->dispatch();
-    this->errorReply(CMD_SET_MODE, 0x04, 1);
-    ASSERT_EVENTS_SleepEntered_SIZE(0);
-    ASSERT_EVENTS_CameraError_SIZE(1);
-    ASSERT_EVENTS_ModeMismatch_SIZE(0);  // SLEEP is exempt from the mode check, error replies included
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SLEEP, 4, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
+void KissCamV2MgrTester::testCommandsInAnyMode() {
+    // camera mode unknown (no reply yet), then Sleep, then SD: no command is refused for the camera's mode
+    for (U32 pass = 0; pass < 3; pass++) {
+        const U8 mode = (pass == 2) ? MODE_SD : MODE_SLEEP;
+        if (pass > 0) {
+            this->setMode(mode);
+        }
+        this->clearHistory();
+        const U32 base = this->m_frameCount;
+        this->sendCmd_PING(0, 1, PingType::MCU);
+        this->dispatch();
+        this->assertFrame(CMD_PING, 0, 0, 0, 0, base + 1);
+        this->pingReply(1, 0, 1, mode);
+        this->sendCmd_READ_REGISTER(0, 2, 0x3012);
+        this->dispatch();
+        this->assertFrame(CMD_READ_REGISTER, 0x30, 0x12, 0, 0, base + 2);
+        this->registerReply(0x3012, 5, mode);
+        this->sendCmd_WRITE_REGISTER(0, 3, 0x3012, 6);
+        this->dispatch();
+        this->assertFrame(CMD_WRITE_REGISTER, 0x30, 0x12, 0, 6, base + 3);
+        this->ack(CMD_WRITE_REGISTER, mode);
+        this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 4);
+        for (U16 line = 0; line < PREVIEW_LINES; line++) {
+            this->lineReply(line, PREVIEW_PIXELS, 0, mode);
+        }
+        ASSERT_EVENTS_DownloadComplete_SIZE(1);
+        ASSERT_EVENTS_CommandRejected_SIZE(0);
+        ASSERT_EVENTS_ModeMismatch_SIZE(0);
+        ASSERT_CMD_RESPONSE_SIZE(4);
+        for (U32 i = 0; i < 4; i++) {
+            ASSERT_EQ(this->cmdResponseHistory->at(i).response, Fw::CmdResponse(Fw::CmdResponse::OK));
+        }
+    }
 }
 
 void KissCamV2MgrTester::testBusyRejection() {
-    this->setupNominal();
     this->sendCmd_READ_REGISTER(0, 1, 0x3012);
     this->dispatch();
-    ASSERT_EQ(this->m_frameCount, 5u);
+    ASSERT_EQ(this->m_frameCount, 1u);
 
-    this->sendCmd_SETUP_CAMERA(0, 10);
-    this->sendCmd_SLEEP(0, 11);
+    this->sendCmd_SET_MODE(0, 10, Mode::SD);
+    this->sendCmd_WRITE_REGISTER(0, 11, 0x3012, 1);
     this->sendCmd_PING(0, 12, PingType::MCU);
-    this->sendCmd_CAPTURE(0, 13, Slot::SLOT_2, TestPattern::ON);
-    this->sendCmd_DOWNLOAD(0, 14, Slot::SLOT_1, Resolution::FULL, 0);
+    this->sendCmd_CAPTURE(0, 13, Slot::SLOT_2, CaptureMode::SD, DEFAULT_EXPOSURE, TestPattern::ON);
+    this->sendCmd_DOWNLOAD(0, 14, Slot::SLOT_1, CaptureMode::SD, Resolution::FULL, 0);
     this->sendCmd_READ_REGISTER(0, 15, 0x3012);
     this->dispatch(6);
     ASSERT_EVENTS_CommandRejected_SIZE(6);
-    const Operation::T ops[6] = {Operation::SETUP_CAMERA, Operation::SLEEP,    Operation::PING,
-                                 Operation::CAPTURE,      Operation::DOWNLOAD, Operation::READ_REGISTER};
-    const FwOpcodeType opcodes[6] = {KissCamV2Mgr::OPCODE_SETUP_CAMERA, KissCamV2Mgr::OPCODE_SLEEP,
-                                     KissCamV2Mgr::OPCODE_PING,         KissCamV2Mgr::OPCODE_CAPTURE,
-                                     KissCamV2Mgr::OPCODE_DOWNLOAD,     KissCamV2Mgr::OPCODE_READ_REGISTER};
+    const Operation::T ops[6] = {Operation::SET_MODE, Operation::WRITE_REGISTER, Operation::PING,
+                                 Operation::CAPTURE,  Operation::DOWNLOAD,       Operation::READ_REGISTER};
+    const FwOpcodeType opcodes[6] = {KissCamV2Mgr::OPCODE_SET_MODE, KissCamV2Mgr::OPCODE_WRITE_REGISTER,
+                                     KissCamV2Mgr::OPCODE_PING,     KissCamV2Mgr::OPCODE_CAPTURE,
+                                     KissCamV2Mgr::OPCODE_DOWNLOAD, KissCamV2Mgr::OPCODE_READ_REGISTER};
     for (U32 i = 0; i < 6; i++) {
         ASSERT_EVENTS_CommandRejected(i, ops[i], RejectCause::BUSY);
         ASSERT_CMD_RESPONSE(i, opcodes[i], 10 + i, Fw::CmdResponse::BUSY);
@@ -536,92 +453,75 @@ void KissCamV2MgrTester::testBusyRejection() {
     ASSERT_EVENTS_CommandRejected_SIZE(7);
     ASSERT_EVENTS_CommandRejected(6, Operation::DOWNLOAD_ABORT, RejectCause::NO_DOWNLOAD);
     ASSERT_CMD_RESPONSE(6, KissCamV2Mgr::OPCODE_DOWNLOAD_ABORT, 16, Fw::CmdResponse::EXECUTION_ERROR);
-    ASSERT_EQ(this->m_frameCount, 5u);
+    ASSERT_EQ(this->m_frameCount, 1u);
     // the operation in progress is unaffected
     this->registerReply(0x3012, DEFAULT_EXPOSURE);
     ASSERT_CMD_RESPONSE(7, KissCamV2Mgr::OPCODE_READ_REGISTER, 1, Fw::CmdResponse::OK);
+    // every exchange of a CAPTURE is busy too
+    this->clearHistory();
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 20);
+    for (U32 step = 0; step < 3; step++) {
+        this->sendCmd_SET_MODE(0, 21 + step, Mode::SLEEP);
+        this->dispatch();
+        ASSERT_CMD_RESPONSE(step, KissCamV2Mgr::OPCODE_SET_MODE, 21 + step, Fw::CmdResponse::BUSY);
+        const U8 cmds[3] = {CMD_SET_MODE, CMD_SET_EXPOSURE, CMD_CAPTURE};
+        this->ack(cmds[step]);
+    }
+    ASSERT_CMD_RESPONSE(3, KissCamV2Mgr::OPCODE_CAPTURE, 20, Fw::CmdResponse::OK);
 }
 
-void KissCamV2MgrTester::testParameterPushIdleOnly() {
-    // changed while NOT_SETUP: never pushed on its own, applied by SETUP_CAMERA
-    this->setExposure(100);
-    this->tick(3);
-    ASSERT_EQ(this->m_frameCount, 0u);
-    this->setupNominal(MODE_SD, 100);
-    this->tick(3);
-    ASSERT_EQ(this->m_frameCount, 4u);
-
-    // changed during an operation: deferred to the next idle tick
-    this->sendCmd_PING(0, 1, PingType::MCU);
-    this->dispatch();
-    this->setExposure(200);
-    this->tick(2);
-    ASSERT_EQ(this->m_frameCount, 5u);
-    this->pingReply(1, 0, 1);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 1, Fw::CmdResponse::OK);
-    ASSERT_EQ(this->m_frameCount, 5u);
-    this->tick();
-    this->assertFrame(CMD_SET_EXPOSURE, 0, 200, 0, 0, 6);
-    ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
-              Operation::PARAMETER_PUSH);
-    this->ack(CMD_SET_EXPOSURE);
-    ASSERT_EVENTS_SettingApplied(0, Setting::EXPOSURE, 200);
+void KissCamV2MgrTester::testCaptureSequence() {
+    // camera mode unknown: Set Mode, Set Exposure, Capture
+    this->sendCapture(Slot::SLOT_3, MODE_SD, 300, TestPattern::ON, 1);
+    ASSERT_TLM_CurrentOperation(0, Operation::CAPTURE);
+    this->assertFrame(CMD_SET_MODE, MODE_SD, 0, 0, 0, 1);
+    this->ack(CMD_SET_MODE, MODE_SD);
+    ASSERT_EVENTS_ModeSet_SIZE(1);
+    ASSERT_EVENTS_ModeSet(0, Mode::SD);
+    ASSERT_TLM_Exposure_SIZE(0);
+    this->assertFrame(CMD_SET_EXPOSURE, 0x01, 0x2C, 0, 0, 2);
+    this->ack(CMD_SET_EXPOSURE, MODE_SD);
+    ASSERT_TLM_Exposure(0, 300);
+    ASSERT_CMD_RESPONSE_SIZE(0);
+    ASSERT_EVENTS_CaptureComplete_SIZE(0);
+    this->assertFrame(CMD_CAPTURE, 3, 1, 0, 0, 3);
+    this->ack(CMD_CAPTURE, MODE_SD);  // the Capture ACK carries no payload
+    ASSERT_EVENTS_CaptureComplete_SIZE(1);
+    ASSERT_EVENTS_CaptureComplete(0, Slot::SLOT_3, TestPattern::ON, 300, Mode::SD);
+    ASSERT_TLM_ImagesCaptured(0, 1);
+    ASSERT_TLM_Exchanges(2, 3);
+    ASSERT_CMD_RESPONSE_SIZE(1);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 1, Fw::CmdResponse::OK);
     ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
               Operation::NONE);
-    this->assertSetupState(SetupState::READY);
-    this->tick(3);
-    ASSERT_EQ(this->m_frameCount, 6u);
-}
 
-void KissCamV2MgrTester::testParameterPushFailure() {
-    // timeout
-    this->setupNominal();
-    this->setExposure(300);
-    this->tick();
-    this->assertFrame(CMD_SET_EXPOSURE, 0x01, 0x2C, 0, 0, 5);
-    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
-    ASSERT_EVENTS_ReplyTimeout(0, Operation::PARAMETER_PUSH, CMD_SET_EXPOSURE);
-    ASSERT_EVENTS_SettingPushFailed_SIZE(1);
-    ASSERT_EVENTS_SettingPushFailed(0, Setting::EXPOSURE, FailCause::TIMEOUT);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    this->tick(3);
-    ASSERT_EQ(this->m_frameCount, 5u);
-
-    // camera error on the mode push
-    this->setupNominal(MODE_SD, 300);
-    this->setCameraMode(CaptureMode::HD);
-    this->tick();
-    this->assertFrame(CMD_SET_MODE, MODE_HD, 0, 0, 0, 10);
-    this->errorReply(CMD_SET_MODE, 0x04, 2, MODE_SD);
-    ASSERT_EVENTS_CameraError(0, Operation::PARAMETER_PUSH, CMD_SET_MODE, ErrorType::SENSOR_PROBLEM, 2);
-    ASSERT_EVENTS_SettingPushFailed_SIZE(1);
-    ASSERT_EVENTS_SettingPushFailed(0, Setting::CAMERA_MODE, FailCause::CAMERA_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    ASSERT_CMD_RESPONSE_SIZE(0);
-}
-
-void KissCamV2MgrTester::testCaptureReportsExposure() {
-    this->setupNominal();
-    this->sendCmd_CAPTURE(0, 1, Slot::SLOT_3, TestPattern::ON);
-    this->dispatch();
-    this->assertFrame(CMD_CAPTURE, 3, 1, 0, 0, 5);
-    this->ack(CMD_CAPTURE);  // the Capture ACK carries no payload
-    ASSERT_EVENTS_CaptureComplete_SIZE(1);
-    ASSERT_EVENTS_CaptureComplete(0, Slot::SLOT_3, TestPattern::ON, DEFAULT_EXPOSURE, Mode::SD);
-    ASSERT_TLM_ImagesCaptured(0, 1);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 1, Fw::CmdResponse::OK);
-    // the exposure reported is the Exposure channel value: the last the camera acknowledged
+    // camera already in the requested mode: no Set Mode; the exposure is always sent
     this->clearHistory();
-    this->setExposure(10);
-    this->tick();
-    this->ack(CMD_SET_EXPOSURE);
-    ASSERT_TLM_Exposure(0, 10);
+    this->sendCapture(Slot::SLOT_0, MODE_SD, 300, TestPattern::OFF, 2);
+    this->assertFrame(CMD_SET_EXPOSURE, 0x01, 0x2C, 0, 0, 4);
+    this->ack(CMD_SET_EXPOSURE, MODE_SD);
+    this->assertFrame(CMD_CAPTURE, 0, 0, 0, 0, 5);
+    this->ack(CMD_CAPTURE, MODE_SD);
+    ASSERT_EVENTS_ModeSet_SIZE(0);
+    ASSERT_EVENTS_CaptureComplete(0, Slot::SLOT_0, TestPattern::OFF, 300, Mode::SD);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 2, Fw::CmdResponse::OK);
+
+    // another mode: Set Mode again; the CAPTURE arguments override an earlier SET_MODE
     this->clearHistory();
+    this->captureNominal(Slot::SLOT_1, MODE_ZOOM, 2, true);
+    this->setMode(MODE_HD);
+    this->captureNominal(Slot::SLOT_1, MODE_SD, 960, true);
+    this->setMode(MODE_SLEEP);
+    this->captureNominal(Slot::SLOT_1, MODE_SD, 960, true);
+    // a SET_MODE to the mode of the CAPTURE makes its Set Mode unnecessary
+    this->setMode(MODE_HD);
+    this->captureNominal(Slot::SLOT_0, MODE_HD, 100, false);
+
     // an ACK with a 2-byte payload is malformed: no CaptureComplete, the exchange times out
-    this->sendCmd_CAPTURE(0, 2, Slot::SLOT_0, TestPattern::OFF);
-    this->dispatch();
+    this->sendCapture(Slot::SLOT_0, MODE_HD, 100, TestPattern::OFF, 3);
+    this->ack(CMD_SET_EXPOSURE, MODE_HD);
     const U8 payload[2] = {0x00, 0x0A};
-    this->reply(CMD_CAPTURE, MODE_SD, payload, sizeof payload);
+    this->reply(CMD_CAPTURE, MODE_HD, payload, sizeof payload);
     ASSERT_EVENTS_FrameDiscarded_SIZE(1);
     ASSERT_EQ(this->eventHistory_FrameDiscarded->at(0).cause, DiscardCause::MALFORMED);
     ASSERT_EVENTS_CaptureComplete_SIZE(0);
@@ -629,16 +529,147 @@ void KissCamV2MgrTester::testCaptureReportsExposure() {
     this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
     ASSERT_EVENTS_ReplyTimeout_SIZE(1);
     ASSERT_EVENTS_ReplyTimeout(0, Operation::CAPTURE, CMD_CAPTURE);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 2, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 3, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_EVENTS_CaptureComplete_SIZE(0);
-    ASSERT_EQ(this->tlmHistory_ImagesCaptured->at(this->tlmHistory_ImagesCaptured->size() - 1).arg, 1u);
+    ASSERT_EQ(this->tlmHistory_ImagesCaptured->at(this->tlmHistory_ImagesCaptured->size() - 1).arg, 6u);
+}
+
+void KissCamV2MgrTester::testCaptureFailsEachStep() {
+    const U8 cmds[3] = {CMD_SET_MODE, CMD_SET_EXPOSURE, CMD_CAPTURE};
+    for (U32 failAt = 0; failAt < 3; failAt++) {
+        for (U32 byTimeout = 0; byTimeout < 2; byTimeout++) {
+            this->setMode(MODE_ZOOM);  // so that every CAPTURE(SD) starts with Set Mode
+            this->m_frameCount = 0;
+            this->sendCapture(Slot::SLOT_1, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, failAt);
+            for (U32 step = 0; step < failAt; step++) {
+                this->ack(cmds[step]);
+            }
+            ASSERT_EQ(this->m_frameCount, failAt + 1);
+            ASSERT_EQ(this->m_lastFrame[1], cmds[failAt]);
+            if (byTimeout == 1) {
+                this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
+                ASSERT_EVENTS_ReplyTimeout_SIZE(1);
+                ASSERT_EVENTS_ReplyTimeout(0, Operation::CAPTURE, cmds[failAt]);
+            } else {
+                // a refused Set Mode reports the mode the camera stayed in
+                this->errorReply(cmds[failAt], 0x03, 7, (failAt == 0) ? MODE_ZOOM : MODE_SD);
+                ASSERT_EVENTS_CameraError_SIZE(1);
+                ASSERT_EVENTS_CameraError(0, Operation::CAPTURE, cmds[failAt], ErrorType::WRONG_MODE, 7);
+            }
+            ASSERT_EVENTS_ModeMismatch_SIZE(0);
+            ASSERT_EVENTS_CaptureComplete_SIZE(0);
+            ASSERT_CMD_RESPONSE_SIZE(1);
+            ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, failAt, Fw::CmdResponse::EXECUTION_ERROR);
+            ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
+                      Operation::NONE);
+            // no further frame after the failure
+            ASSERT_EQ(this->m_frameCount, failAt + 1);
+            this->clearHistory();
+        }
+    }
+    this->tick(KissCamConfig::TLM_PERIOD_TICKS);
+    ASSERT_EQ(this->tlmHistory_ImagesCaptured->at(this->tlmHistory_ImagesCaptured->size() - 1).arg, 0u);
+}
+
+void KissCamV2MgrTester::testNoCaptureInSleep() {
+    // the camera was power-cycled without the power-on line being seen: the component still expects SD
+    this->setMode(MODE_SD);
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 1);
+    this->assertFrame(CMD_SET_EXPOSURE, 0x02, 0xA0, 0, 0, 2);
+    this->ack(CMD_SET_EXPOSURE, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
+    ASSERT_TLM_CameraMode(0, Mode::SLEEP);
+    ASSERT_TLM_Exposure_SIZE(0);
+    ASSERT_EVENTS_CaptureComplete_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 1, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EQ(this->m_frameCount, 2u);  // no Capture frame
+    // no automatic retry; the same command again sets the mode first
+    this->tick(3);
+    ASSERT_EQ(this->m_frameCount, 2u);
     this->clearHistory();
-    this->sendCmd_CAPTURE(0, 3, Slot::SLOT_0, TestPattern::OFF);
-    this->dispatch();
+    this->captureNominal(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, true);
+
+    // the Set Mode of a CAPTURE acknowledged in Sleep: no Set Exposure, no Capture
+    this->setMode(MODE_ZOOM);
+    this->m_frameCount = 0;
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 2);
+    this->ack(CMD_SET_MODE, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 2, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EQ(this->m_frameCount, 1u);
+
+    // after the power-on line the camera is known to be in Sleep: CAPTURE sets the mode
+    this->setMode(MODE_SD);
+    this->powerOnLine();
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(1);
+    this->clearHistory();
+    this->powerOnLine();
+    ASSERT_TLM_CameraMode_SIZE(1);
+    ASSERT_TLM_CameraMode(0, Mode::SLEEP);
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 20);
+    ASSERT_EQ(this->m_lastFrame[1], CMD_SET_MODE);
+    this->ack(CMD_SET_MODE);
+    this->ack(CMD_SET_EXPOSURE);
     this->ack(CMD_CAPTURE);
-    ASSERT_EVENTS_CaptureComplete(0, Slot::SLOT_0, TestPattern::OFF, 10, Mode::SD);
-    ASSERT_TLM_ImagesCaptured(0, 2);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 3, Fw::CmdResponse::OK);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    ASSERT_EVENTS_CaptureComplete_SIZE(1);
+
+    // a Set Mode with no answer, alone or inside a CAPTURE, leaves the mode unknown: a CAPTURE in the mode
+    // expected before it still sends Set Mode
+    for (U32 i = 0; i < 2; i++) {
+        this->setMode(MODE_SD);
+        if (i == 0) {
+            this->sendCmd_SET_MODE(0, 21, Mode::HD);
+            this->dispatch();
+        } else {
+            this->sendCapture(Slot::SLOT_0, MODE_HD, DEFAULT_EXPOSURE, TestPattern::OFF, 21);
+        }
+        this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
+        this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 22);
+        ASSERT_EQ(this->m_lastFrame[1], CMD_SET_MODE);
+        this->ack(CMD_SET_MODE);
+        this->ack(CMD_SET_EXPOSURE);
+        this->ack(CMD_CAPTURE);
+        ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    }
+    // same after a refused Set Mode whose reply reports the requested mode
+    this->setMode(MODE_SD);
+    this->sendCmd_SET_MODE(0, 23, Mode::HD);
+    this->dispatch();
+    this->errorReply(CMD_SET_MODE, 0x04, 1, MODE_HD);
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 24);
+    ASSERT_EQ(this->m_lastFrame[1], CMD_SET_MODE);
+    this->ack(CMD_SET_MODE);
+    this->ack(CMD_SET_EXPOSURE);
+    // a Capture acknowledged in another mode fails the command
+    this->clearHistory();
+    this->ack(CMD_CAPTURE, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
+    ASSERT_EVENTS_CaptureComplete_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 24, Fw::CmdResponse::EXECUTION_ERROR);
+}
+
+void KissCamV2MgrTester::testExposureRangeCheck() {
+    this->setMode(MODE_SD);
+    const U16 rejected[2] = {KissCamConfig::EXPOSURE_MIN - 1, KissCamConfig::EXPOSURE_MAX + 1};
+    for (U32 i = 0; i < 2; i++) {
+        this->sendCapture(Slot::SLOT_0, MODE_SD, rejected[i], TestPattern::OFF, i);
+        ASSERT_EVENTS_ExposureRejected_SIZE(i + 1);
+        ASSERT_EVENTS_ExposureRejected(i, rejected[i], KissCamConfig::EXPOSURE_MIN, KissCamConfig::EXPOSURE_MAX);
+        ASSERT_CMD_RESPONSE(i, KissCamV2Mgr::OPCODE_CAPTURE, i, Fw::CmdResponse::EXECUTION_ERROR);
+        ASSERT_EQ(this->m_frameCount, 1u);
+        ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
+                  Operation::NONE);
+    }
+    ASSERT_TLM_Exposure_SIZE(0);
+    this->clearHistory();
+    const U16 accepted[2] = {KissCamConfig::EXPOSURE_MIN, KissCamConfig::EXPOSURE_MAX};
+    for (U32 i = 0; i < 2; i++) {
+        this->captureNominal(Slot::SLOT_0, MODE_SD, accepted[i], false);
+    }
+    ASSERT_EVENTS_ExposureRejected_SIZE(0);
 }
 
 void KissCamV2MgrTester::testCommandFrameBytes() {
@@ -646,23 +677,31 @@ void KissCamV2MgrTester::testCommandFrameBytes() {
     this->dispatch();
     this->assertFrame(CMD_PING, 0x00, 0, 0, 0, 1);
     this->pingReply(1, 0, 1, MODE_SLEEP);
-    this->sendCmd_SLEEP(0, 0);
+    this->sendCmd_PING(0, 0, PingType::MCU_AND_SENSOR);
     this->dispatch();
-    this->assertFrame(CMD_SET_MODE, 0x00, 0, 0, 0, 2);
+    this->assertFrame(CMD_PING, 0x01, 0, 0, 0, 2);
+    this->pingReply(1, 0, 1, MODE_SLEEP);
+    this->sendCmd_SET_MODE(0, 0, Mode::SLEEP);
+    this->dispatch();
+    this->assertFrame(CMD_SET_MODE, 0x00, 0, 0, 0, 3);
     this->ack(CMD_SET_MODE, MODE_SLEEP);
-    this->setCameraMode(CaptureMode::HD);
-    this->setExposure(0x1234 & 0x03FF);   // 0x0234 = 564
-    this->setupNominal(MODE_HD, 0x0234);  // Set Mode 03, Set Exposure 02 34, Ping 01
-    this->sendCmd_CAPTURE(0, 0, Slot::SLOT_0, TestPattern::OFF);
-    this->dispatch();
-    this->assertFrame(CMD_CAPTURE, 0x00, 0x00, 0, 0, 7);
+    this->sendCapture(Slot::SLOT_0, MODE_HD, 0x0234, TestPattern::OFF, 0);
+    this->assertFrame(CMD_SET_MODE, 0x03, 0, 0, 0, 4);
+    this->ack(CMD_SET_MODE, MODE_HD);
+    this->assertFrame(CMD_SET_EXPOSURE, 0x02, 0x34, 0, 0, 5);
+    this->ack(CMD_SET_EXPOSURE, MODE_HD);
+    this->assertFrame(CMD_CAPTURE, 0x00, 0x00, 0, 0, 6);
     this->ack(CMD_CAPTURE, MODE_HD);
     this->sendCmd_READ_REGISTER(0, 0, 0xBEEF);
     this->dispatch();
-    this->assertFrame(CMD_READ_REGISTER, 0xBE, 0xEF, 0, 0, 8);
+    this->assertFrame(CMD_READ_REGISTER, 0xBE, 0xEF, 0, 0, 7);
     this->registerReply(0xBEEF, 1, MODE_HD);
+    this->sendCmd_WRITE_REGISTER(0, 0, 0xBEEF, 0x1234);
+    this->dispatch();
+    this->assertFrame(CMD_WRITE_REGISTER, 0xBE, 0xEF, 0x12, 0x34, 8);
+    this->ack(CMD_WRITE_REGISTER, MODE_HD);
     // HD preview download: slot byte 0..3, resolution byte 1, line number 16-bit MSB first
-    this->sendCmd_DOWNLOAD(0, 0, Slot::SLOT_0, Resolution::PREVIEW, 0);
+    this->sendCmd_DOWNLOAD(0, 0, Slot::SLOT_0, CaptureMode::HD, Resolution::PREVIEW, 0);
     this->dispatch();
     this->assertFrame(CMD_DOWNLOAD, 0x00, 0x01, 0x00, 0x00, 9);
     this->lineReply(0, PREVIEW_PIXELS, 0, MODE_HD);
@@ -678,7 +717,7 @@ void KissCamV2MgrTester::testCommandFrameBytes() {
     this->lineReply(0, PREVIEW_PIXELS, 0, MODE_HD);
     ASSERT_EVENTS_DownloadAborted_SIZE(1);
     // a full-resolution line request past 255 carries the MSB
-    this->sendCmd_DOWNLOAD(0, 0, Slot::SLOT_0, Resolution::FULL, 0);
+    this->sendCmd_DOWNLOAD(0, 0, Slot::SLOT_0, CaptureMode::HD, Resolution::FULL, 0);
     this->dispatch();
     for (U16 line = 0; line < 0x0100; line++) {
         this->lineReply(line, FULL_PIXELS, static_cast<U8>(line), MODE_HD);
@@ -687,7 +726,7 @@ void KissCamV2MgrTester::testCommandFrameBytes() {
 }
 
 void KissCamV2MgrTester::testChannelsFromReplies() {
-    this->setupNominal(MODE_SD);
+    this->setMode(MODE_SD);
     this->sendCmd_PING(0, 0, PingType::MCU);
     this->dispatch();
     this->pingReply(12, 3, 0xABCD, MODE_SD);
@@ -702,6 +741,13 @@ void KissCamV2MgrTester::testChannelsFromReplies() {
     ASSERT_TLM_RegisterValue_SIZE(1);
     ASSERT_TLM_RegisterValue(0, RegisterValue(0x3012, 0x0123));
 
+    this->sendCmd_WRITE_REGISTER(0, 0, 0x3040, 0x4567);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER);
+    ASSERT_TLM_RegisterWritten_SIZE(1);
+    ASSERT_TLM_RegisterWritten(0, RegisterValue(0x3040, 0x4567));
+    ASSERT_TLM_RegisterValue_SIZE(1);
+
     this->sendCmd_READ_REGISTER(0, 0, 0x3000);
     this->dispatch();
     this->errorReply(CMD_READ_REGISTER, 0x02, 9);
@@ -709,60 +755,67 @@ void KissCamV2MgrTester::testChannelsFromReplies() {
     ASSERT_TLM_LastCameraError(0, CameraErrorInfo(CMD_READ_REGISTER, ErrorType::INVALID_PARAMETER, 9));
     ASSERT_TLM_CameraInvalidCmds(1, 9);
     ASSERT_EQ(this->tlmHistory_CameraErrors->at(this->tlmHistory_CameraErrors->size() - 1).arg, 1u);
-    ASSERT_EQ(this->tlmHistory_Exchanges->at(this->tlmHistory_Exchanges->size() - 1).arg, 6u);
+    ASSERT_EQ(this->tlmHistory_Exchanges->at(this->tlmHistory_Exchanges->size() - 1).arg, 4u);
 }
 
 void KissCamV2MgrTester::testOutcomeEventPerCommand() {
     // OK outcomes
-    this->setupNominal();  // SetupComplete checked in testSetupNominal
-    this->sendCmd_PING(0, 1, PingType::MCU);
+    this->sendCmd_SET_MODE(0, 1, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE);
+    ASSERT_EVENTS_ModeSet(0, Mode::SD);
+    this->sendCmd_PING(0, 2, PingType::MCU);
     this->dispatch();
     this->pingReply(1, 2, 3);
     ASSERT_EVENTS_PingReply(0, PingType::MCU, 1, 2, 3);
-    this->sendCmd_CAPTURE(0, 2, Slot::SLOT_1, TestPattern::OFF);
-    this->dispatch();
+    this->sendCapture(Slot::SLOT_1, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 3);
+    this->ack(CMD_SET_EXPOSURE);
     this->ack(CMD_CAPTURE);
     ASSERT_EVENTS_CaptureComplete(0, Slot::SLOT_1, TestPattern::OFF, DEFAULT_EXPOSURE, Mode::SD);
-    this->sendCmd_READ_REGISTER(0, 3, 0x3012);
+    this->sendCmd_READ_REGISTER(0, 4, 0x3012);
     this->dispatch();
     this->registerReply(0x3012, DEFAULT_EXPOSURE);
     ASSERT_EVENTS_RegisterRead_SIZE(1);
     ASSERT_EVENTS_RegisterRead(0, 0x3012, DEFAULT_EXPOSURE);
-    this->sendCmd_SLEEP(0, 4);
+    this->sendCmd_WRITE_REGISTER(0, 5, 0x3012, 7);
     this->dispatch();
-    this->ack(CMD_SET_MODE, MODE_SLEEP);
-    ASSERT_EVENTS_SleepEntered_SIZE(1);
-    ASSERT_CMD_RESPONSE_SIZE(4);
-    for (U32 i = 0; i < 4; i++) {
+    this->ack(CMD_WRITE_REGISTER);
+    ASSERT_EVENTS_RegisterWritten_SIZE(1);
+    ASSERT_EVENTS_RegisterWritten(0, 0x3012, 7);
+    ASSERT_CMD_RESPONSE_SIZE(5);
+    for (U32 i = 0; i < 5; i++) {
         ASSERT_EQ(this->cmdResponseHistory->at(i).response, Fw::CmdResponse(Fw::CmdResponse::OK));
         ASSERT_EQ(this->cmdResponseHistory->at(i).cmdSeq, i + 1);
     }
     // rejected outcomes are reported by CommandRejected with the operation name
     this->clearHistory();
-    this->sendCmd_CAPTURE(0, 6, Slot::SLOT_1, TestPattern::OFF);
+    this->sendCmd_CAPTURE(0, 6, Slot::SLOT_1, CaptureMode::HD, DEFAULT_EXPOSURE, TestPattern::OFF);
     this->sendCmd_DOWNLOAD_ABORT(0, 7);
     this->dispatch(2);
     ASSERT_EVENTS_CommandRejected_SIZE(2);
-    ASSERT_EVENTS_CommandRejected(0, Operation::CAPTURE, RejectCause::NOT_READY);
+    ASSERT_EVENTS_CommandRejected(0, Operation::CAPTURE, RejectCause::HD_SLOT);
     ASSERT_EVENTS_CommandRejected(1, Operation::DOWNLOAD_ABORT, RejectCause::NO_DOWNLOAD);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 6, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_DOWNLOAD_ABORT, 7, Fw::CmdResponse::EXECUTION_ERROR);
 }
 
 void KissCamV2MgrTester::testDownloadFullAndPreview() {
-    this->setupNominal();
+    this->setMode(MODE_SD);
+    this->captureNominal(Slot::SLOT_2, MODE_SD, DEFAULT_EXPOSURE, false);
+    const U32 base = this->m_frameCount;
     // FULL, SD: the product is allocated at the command, the header written on the first reply
-    this->startDownload(Slot::SLOT_2, Resolution::FULL, 1);
+    this->startDownload(Slot::SLOT_2, MODE_SD, Resolution::FULL, 1);
     ASSERT_PRODUCT_GET_SIZE(1);
     ASSERT_PRODUCT_GET(0, 0, Fw::DpContainer::getPacketSizeForDataSize(imageDataSize(FULL_LINES, FULL_PIXELS)));
     ASSERT_EVENTS_DownloadStarted_SIZE(0);
     for (U16 line = 0; line < FULL_LINES; line++) {
-        this->assertFrame(CMD_DOWNLOAD, 2, 0, static_cast<U8>(line >> 8), static_cast<U8>(line & 0xFF), 5 + line);
+        this->assertFrame(CMD_DOWNLOAD, 2, 0, static_cast<U8>(line >> 8), static_cast<U8>(line & 0xFF),
+                          base + 1 + line);
         this->lineReply(line, FULL_PIXELS, static_cast<U8>(line));
         ASSERT_EVENTS_DownloadStarted_SIZE(1);
     }
     ASSERT_EVENTS_DownloadStarted(0, Slot::SLOT_2, Mode::SD, Resolution::FULL, FULL_LINES);
-    ASSERT_EQ(this->m_frameCount, 5u + FULL_LINES - 1);
+    ASSERT_EQ(this->m_frameCount, base + FULL_LINES);
     ASSERT_EVENTS_DownloadComplete_SIZE(1);
     ASSERT_EVENTS_DownloadFailed_SIZE(0);
     const ImageHeader fullHeader(Slot::SLOT_2, Mode::SD, Resolution::FULL, 640, 480, DEFAULT_EXPOSURE, FULL_LINES);
@@ -775,32 +828,21 @@ void KissCamV2MgrTester::testDownloadFullAndPreview() {
     ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
               Operation::NONE);
 
-    // PREVIEW, ZOOM
+    // PREVIEW, with mode ZOOM while the camera is in SD: the image mode is the argument, the camera's mode is
+    // not consulted and a reply in SD is no mismatch
     this->clearHistory();
     this->m_frameCount = 0;
-    this->setCameraMode(CaptureMode::ZOOM);
-    this->tick();
-    this->assertFrame(CMD_SET_MODE, MODE_ZOOM, 0, 0, 0, 1);
-    this->ack(CMD_SET_MODE, MODE_ZOOM);
-    this->ack(CMD_SET_EXPOSURE, MODE_ZOOM);
-    this->assertSetupState(SetupState::READY);
-    this->clearHistory();
-    this->m_frameCount = 0;
-    // the header carries the Exposure channel value, here changed to 10 before the download
-    this->setExposure(10);
-    this->tick();
-    this->ack(CMD_SET_EXPOSURE, MODE_ZOOM);
-    ASSERT_TLM_Exposure(0, 10);
-    this->clearHistory();
-    this->m_frameCount = 0;
-    this->startDownload(Slot::SLOT_3, Resolution::PREVIEW, 2);
+    this->startDownload(Slot::SLOT_3, MODE_ZOOM, Resolution::PREVIEW, 2);
     ASSERT_PRODUCT_GET(0, 0, Fw::DpContainer::getPacketSizeForDataSize(imageDataSize(PREVIEW_LINES, PREVIEW_PIXELS)));
     for (U16 line = 0; line < PREVIEW_LINES; line++) {
         this->assertFrame(CMD_DOWNLOAD, 3, 1, 0, static_cast<U8>(line), 1 + line);
-        this->lineReply(line, PREVIEW_PIXELS, static_cast<U8>(line), MODE_ZOOM);
+        this->lineReply(line, PREVIEW_PIXELS, static_cast<U8>(line), MODE_SD);
     }
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
     ASSERT_EVENTS_DownloadStarted(0, Slot::SLOT_3, Mode::ZOOM, Resolution::PREVIEW, PREVIEW_LINES);
-    const ImageHeader previewHeader(Slot::SLOT_3, Mode::ZOOM, Resolution::PREVIEW, 64, 48, 10, PREVIEW_LINES);
+    // SLOT_3 was not captured since the software started
+    const ImageHeader previewHeader(Slot::SLOT_3, Mode::ZOOM, Resolution::PREVIEW, 64, 48, UNKNOWN_EXPOSURE,
+                                    PREVIEW_LINES);
     ASSERT_EQ(this->checkProduct(previewHeader, PREVIEW_PIXELS, PREVIEW_LINES, 3), PREVIEW_LINES);
     ASSERT_EVENTS_DownloadComplete_SIZE(1);
     ASSERT_EVENTS_DownloadComplete(0, Slot::SLOT_3, Mode::ZOOM, Resolution::PREVIEW, PREVIEW_LINES,
@@ -810,11 +852,10 @@ void KissCamV2MgrTester::testDownloadFullAndPreview() {
 }
 
 void KissCamV2MgrTester::testDownloadHdFourSlots() {
-    this->setCameraMode(CaptureMode::HD);
-    this->setupNominal(MODE_HD);
-    // in HD only SLOT_0 names the image (REQ-035)
-    this->sendCmd_CAPTURE(0, 1, Slot::SLOT_1, TestPattern::OFF);
-    this->sendCmd_DOWNLOAD(0, 2, Slot::SLOT_3, Resolution::PREVIEW, 0);
+    // with mode HD only SLOT_0 names the image (REQ-035), whatever mode the camera is in
+    this->setMode(MODE_SD);
+    this->sendCmd_CAPTURE(0, 1, Slot::SLOT_1, CaptureMode::HD, DEFAULT_EXPOSURE, TestPattern::OFF);
+    this->sendCmd_DOWNLOAD(0, 2, Slot::SLOT_3, CaptureMode::HD, Resolution::PREVIEW, 0);
     this->dispatch(2);
     ASSERT_EVENTS_CommandRejected_SIZE(2);
     ASSERT_EVENTS_CommandRejected(0, Operation::CAPTURE, RejectCause::HD_SLOT);
@@ -822,18 +863,24 @@ void KissCamV2MgrTester::testDownloadHdFourSlots() {
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 1, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_DOWNLOAD, 2, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_PRODUCT_GET_SIZE(0);
-    ASSERT_EQ(this->m_frameCount, 4u);
+    ASSERT_EQ(this->m_frameCount, 1u);
+    ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
+              Operation::NONE);
     this->clearHistory();
+    this->captureNominal(Slot::SLOT_0, MODE_HD, DEFAULT_EXPOSURE, true);
+    // the camera's mode at download does not matter: here it is back in SD
+    this->setMode(MODE_SD);
+    const U32 base = this->m_frameCount;
     // PREVIEW: slots 0, 1, 2, 3 in order into one product
-    this->sendCmd_DOWNLOAD(0, 3, Slot::SLOT_0, Resolution::PREVIEW, 0);
+    this->sendCmd_DOWNLOAD(0, 3, Slot::SLOT_0, CaptureMode::HD, Resolution::PREVIEW, 0);
     this->dispatch();
     const U16 hdLines = 4 * PREVIEW_LINES;
     ASSERT_PRODUCT_GET(0, 0, Fw::DpContainer::getPacketSizeForDataSize(imageDataSize(hdLines, PREVIEW_PIXELS)));
     for (U16 i = 0; i < hdLines; i++) {
         const U8 slot = static_cast<U8>(i / PREVIEW_LINES);
         const U16 line = static_cast<U16>(i % PREVIEW_LINES);
-        this->assertFrame(CMD_DOWNLOAD, slot, 1, 0, static_cast<U8>(line), 5 + i);
-        this->lineReply(line, PREVIEW_PIXELS, static_cast<U8>(line), MODE_HD);
+        this->assertFrame(CMD_DOWNLOAD, slot, 1, 0, static_cast<U8>(line), base + 1 + i);
+        this->lineReply(line, PREVIEW_PIXELS, static_cast<U8>(line), MODE_SD);
     }
     ASSERT_EVENTS_DownloadStarted(0, Slot::SLOT_0, Mode::HD, Resolution::PREVIEW, hdLines);
     const ImageHeader header(Slot::SLOT_0, Mode::HD, Resolution::PREVIEW, 128, 96, DEFAULT_EXPOSURE, hdLines);
@@ -843,19 +890,77 @@ void KissCamV2MgrTester::testDownloadHdFourSlots() {
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 3, Fw::CmdResponse::OK);
     // FULL HD header geometry and line count
     this->clearHistory();
-    this->sendCmd_DOWNLOAD(0, 4, Slot::SLOT_0, Resolution::FULL, 0);
+    this->sendCmd_DOWNLOAD(0, 4, Slot::SLOT_0, CaptureMode::HD, Resolution::FULL, 0);
     this->dispatch();
     ASSERT_PRODUCT_GET(0, 0, Fw::DpContainer::getPacketSizeForDataSize(imageDataSize(4 * FULL_LINES, FULL_PIXELS)));
     this->sendCmd_DOWNLOAD_ABORT(0, 5);
     this->dispatch();
-    this->lineReply(0, FULL_PIXELS, 0, MODE_HD);
+    this->lineReply(0, FULL_PIXELS, 0, MODE_SD);
     ASSERT_EVENTS_DownloadStarted(0, Slot::SLOT_0, Mode::HD, Resolution::FULL, 4 * FULL_LINES);
     const ImageHeader fullHeader(Slot::SLOT_0, Mode::HD, Resolution::FULL, 1280, 960, DEFAULT_EXPOSURE, 4 * FULL_LINES);
     ASSERT_EQ(this->checkProduct(fullHeader, FULL_PIXELS, 1, 0), 1u);
+    // one quadrant of the HD image as an SD image: the slot argument is free again
+    this->clearHistory();
+    this->startDownload(Slot::SLOT_2, MODE_SD, Resolution::PREVIEW, 6);
+    for (U16 line = 0; line < PREVIEW_LINES; line++) {
+        this->lineReply(line, PREVIEW_PIXELS, static_cast<U8>(line), MODE_SD);
+    }
+    const ImageHeader quadrant(Slot::SLOT_2, Mode::SD, Resolution::PREVIEW, 64, 48, DEFAULT_EXPOSURE, PREVIEW_LINES);
+    ASSERT_EQ(this->checkProduct(quadrant, PREVIEW_PIXELS, PREVIEW_LINES, 2), PREVIEW_LINES);
+}
+
+void KissCamV2MgrTester::testSlotExposureRecord() {
+    // each slot keeps the exposure of its last acknowledged Capture
+    this->captureNominal(Slot::SLOT_1, MODE_SD, 100, true);
+    this->captureNominal(Slot::SLOT_2, MODE_SD, 200, false);
+    // a failed capture records nothing, although its Set Exposure was acknowledged
+    this->sendCapture(Slot::SLOT_1, MODE_SD, 300, TestPattern::OFF, 1);
+    this->ack(CMD_SET_EXPOSURE);
+    ASSERT_TLM_Exposure(0, 300);
+    this->errorReply(CMD_CAPTURE, 0x04, 1);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 1, Fw::CmdResponse::EXECUTION_ERROR);
+    // a Capture sent and not answered, or answered in another mode, may have stored an image: unknown
+    this->captureNominal(Slot::SLOT_2, MODE_SD, 200, false);
+    this->captureNominal(Slot::SLOT_3, MODE_SD, 250, false);
+    this->sendCapture(Slot::SLOT_2, MODE_SD, 300, TestPattern::OFF, 2);
+    this->ack(CMD_SET_EXPOSURE);
+    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
+    this->sendCapture(Slot::SLOT_3, MODE_SD, 300, TestPattern::OFF, 3);
+    this->ack(CMD_SET_EXPOSURE);
+    this->ack(CMD_CAPTURE, MODE_ZOOM);
+    ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    // the record survives a mode change and a camera restart (the images stay in the camera)
+    this->setMode(MODE_ZOOM);
+    this->powerOnLine();
+    const U16 expected[4] = {UNKNOWN_EXPOSURE, 100, UNKNOWN_EXPOSURE, UNKNOWN_EXPOSURE};
+    for (U8 slot = 0; slot < 4; slot++) {
+        this->clearHistory();
+        this->startDownload(static_cast<Slot::T>(slot), MODE_SD, Resolution::PREVIEW, slot);
+        this->sendCmd_DOWNLOAD_ABORT(0, 9);
+        this->dispatch();
+        this->lineReply(0, PREVIEW_PIXELS, 0, MODE_SLEEP);
+        const ImageHeader header(static_cast<Slot::T>(slot), Mode::SD, Resolution::PREVIEW, 64, 48, expected[slot],
+                                 PREVIEW_LINES);
+        ASSERT_EQ(this->checkProduct(header, PREVIEW_PIXELS, 1, slot), 1u);
+    }
+    // an HD capture fills the four slots; a later SD capture replaces one of them
+    this->captureNominal(Slot::SLOT_0, MODE_HD, 400, true);
+    this->captureNominal(Slot::SLOT_3, MODE_SD, 500, true);
+    const U16 expectedHd[4] = {400, 400, 400, 500};
+    for (U8 slot = 0; slot < 4; slot++) {
+        this->clearHistory();
+        this->startDownload(static_cast<Slot::T>(slot), MODE_SD, Resolution::PREVIEW, slot);
+        this->sendCmd_DOWNLOAD_ABORT(0, 9);
+        this->dispatch();
+        this->lineReply(0, PREVIEW_PIXELS, 0, MODE_SD);
+        const ImageHeader header(static_cast<Slot::T>(slot), Mode::SD, Resolution::PREVIEW, 64, 48, expectedHd[slot],
+                                 PREVIEW_LINES);
+        ASSERT_EQ(this->checkProduct(header, PREVIEW_PIXELS, 1, slot), 1u);
+    }
 }
 
 void KissCamV2MgrTester::testDownloadPriority() {
-    this->setupNominal();
+    this->setMode(MODE_SD);
     this->downloadPreviewAtPriority(7, 7, 1);
     this->downloadPreviewAtPriority(1, 1, 2);
     this->downloadPreviewAtPriority(0xFFFFFFFF, 0xFFFFFFFF, 3);
@@ -863,11 +968,11 @@ void KissCamV2MgrTester::testDownloadPriority() {
 }
 
 void KissCamV2MgrTester::testDownloadLineRetryAndFail() {
-    this->setupNominal();
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 1);
+    this->setMode(MODE_SD);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 1);
     this->lineReply(0, PREVIEW_PIXELS, 0);
     this->lineReply(1, PREVIEW_PIXELS, 1);
-    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 2, 7);
+    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 2, 4);
     // a line reply with the wrong pixel count is discarded, not stored, and the line is re-requested on timeout
     this->lineReply(2, PREVIEW_PIXELS - 1, 2);
     this->lineReply(2, PREVIEW_PIXELS + 1, 2);
@@ -879,13 +984,13 @@ void KissCamV2MgrTester::testDownloadLineRetryAndFail() {
     ASSERT_EQ(this->tlmHistory_MalformedReplies->at(this->tlmHistory_MalformedReplies->size() - 1).arg, 2u);
     ASSERT_EQ(this->tlmHistory_DiscardedBytes->at(this->tlmHistory_DiscardedBytes->size() - 1).arg, 144u);
     ASSERT_EVENTS_LineRetry_SIZE(0);
-    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 2, 7);
+    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 2, 4);
     for (U8 attempt = 1; attempt <= KissCamConfig::LINE_RETRIES; attempt++) {
         this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
         ASSERT_EVENTS_ReplyTimeout_SIZE(attempt);
         ASSERT_EVENTS_LineRetry_SIZE(attempt);
         ASSERT_EVENTS_LineRetry(attempt - 1, 2, attempt);
-        this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 2, 7u + attempt);
+        this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 2, 4u + attempt);
         ASSERT_EVENTS_DownloadFailed_SIZE(0);
     }
     // an error reply on the last retry fails the download
@@ -895,151 +1000,19 @@ void KissCamV2MgrTester::testDownloadLineRetryAndFail() {
     ASSERT_EVENTS_DownloadFailed(0, Slot::SLOT_1, 2, DownloadFailCause::LINE_FAILED);
     ASSERT_EVENTS_DownloadComplete_SIZE(0);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 1, Fw::CmdResponse::EXECUTION_ERROR);
-    const ImageHeader header(Slot::SLOT_1, Mode::SD, Resolution::PREVIEW, 64, 48, DEFAULT_EXPOSURE, PREVIEW_LINES);
+    const ImageHeader header(Slot::SLOT_1, Mode::SD, Resolution::PREVIEW, 64, 48, UNKNOWN_EXPOSURE, PREVIEW_LINES);
     ASSERT_EQ(this->checkProduct(header, PREVIEW_PIXELS, 2, 1), 2u);
     ASSERT_EQ(this->tlmHistory_ProductsSent->at(this->tlmHistory_ProductsSent->size() - 1).arg, 1u);
-    ASSERT_EQ(this->m_frameCount, 7u + KissCamConfig::LINE_RETRIES);
+    ASSERT_EQ(this->m_frameCount, 4u + KissCamConfig::LINE_RETRIES);
     ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
               Operation::NONE);
-    this->assertSetupState(SetupState::READY);
-}
-
-void KissCamV2MgrTester::testNoCaptureWhenNotSetup() {
-    // before set-up
-    this->sendCmd_CAPTURE(0, 1, Slot::SLOT_0, TestPattern::OFF);
-    this->dispatch();
-    ASSERT_EVENTS_CommandRejected_SIZE(1);
-    ASSERT_EVENTS_CommandRejected(0, Operation::CAPTURE, RejectCause::NOT_READY);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 1, Fw::CmdResponse::EXECUTION_ERROR);
-    ASSERT_EQ(this->m_frameCount, 0u);
-    // after SLEEP
-    this->setupNominal();
-    this->sendCmd_SLEEP(0, 2);
-    this->dispatch();
-    this->ack(CMD_SET_MODE, MODE_SLEEP);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    this->clearHistory();
-    this->sendCmd_CAPTURE(0, 3, Slot::SLOT_0, TestPattern::ON);
-    this->dispatch();
-    ASSERT_EVENTS_CommandRejected(0, Operation::CAPTURE, RejectCause::NOT_READY);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 3, Fw::CmdResponse::EXECUTION_ERROR);
-    ASSERT_EQ(this->m_frameCount, 5u);
-    // after CameraRestarted
-    this->setupNominal();
-    this->powerOnLine();
-    ASSERT_EVENTS_CameraRestarted_SIZE(1);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    this->clearHistory();
-    this->sendCmd_CAPTURE(0, 4, Slot::SLOT_0, TestPattern::OFF);
-    this->dispatch();
-    ASSERT_EVENTS_CommandRejected(0, Operation::CAPTURE, RejectCause::NOT_READY);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 4, Fw::CmdResponse::EXECUTION_ERROR);
-    ASSERT_EQ(this->m_frameCount, 9u);
-    ASSERT_TLM_ImagesCaptured_SIZE(0);
-}
-
-void KissCamV2MgrTester::testPowerOnBanner() {
-    const FrameHead bannerHead = head(0x4d, 0x56, 0x50, 0x20, 0x43, 0x61, 0x6d, 0x65);  // "MVP Came"
-    // NOT_SETUP, idle: the line is stray bytes (REQ-020) and nothing else
-    this->powerOnLine();
-    ASSERT_EVENTS_FrameDiscarded_SIZE(1);
-    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 21, bannerHead);
-    ASSERT_TLM_DiscardedBytes(0, 21);
-    ASSERT_EVENTS_CameraRestarted_SIZE(0);
-    // split across two receive buffers: still one discard of 21 bytes
-    this->powerOnLine(10);
-    ASSERT_EVENTS_FrameDiscarded_SIZE(2);
-    ASSERT_EVENTS_FrameDiscarded(1, DiscardCause::MALFORMED, 21, bannerHead);
-    ASSERT_TLM_DiscardedBytes(1, 42);
-    // noise before the line, line split across buffers: the noise is its own discard
-    U8 mixed[12] = {0xAA, 0x55};
-    ::memcpy(&mixed[2], KissCamV2Mgr::POWER_ON_LINE, 10);
-    this->receive(mixed, sizeof mixed, Drv::ByteStreamStatus::OP_OK);
-    ASSERT_EVENTS_FrameDiscarded_SIZE(3);
-    ASSERT_EVENTS_FrameDiscarded(2, DiscardCause::MALFORMED, 2, head(0xAA, 0x55, 0, 0, 0, 0, 0, 0));
-    this->receive(&KissCamV2Mgr::POWER_ON_LINE[10], 11, Drv::ByteStreamStatus::OP_OK);
-    ASSERT_EVENTS_FrameDiscarded_SIZE(4);
-    ASSERT_EVENTS_FrameDiscarded(3, DiscardCause::MALFORMED, 21, bannerHead);
-    ASSERT_TLM_DiscardedBytes(3, 65);
-    // a malformed frame (oversize length) immediately followed by the line in one buffer
-    U8 bad[5 + 21] = {START, CMD_PING, MODE_SD, 0xFF, 0xFF};
-    ::memcpy(&bad[5], KissCamV2Mgr::POWER_ON_LINE, 21);
-    this->receive(bad, sizeof bad, Drv::ByteStreamStatus::OP_OK);
-    ASSERT_EVENTS_FrameDiscarded_SIZE(6);
-    ASSERT_EVENTS_FrameDiscarded(4, DiscardCause::MALFORMED, 5, head(START, CMD_PING, MODE_SD, 0xFF, 0xFF, 0, 0, 0));
-    ASSERT_EVENTS_FrameDiscarded(5, DiscardCause::MALFORMED, 21, bannerHead);
-    ASSERT_TLM_DiscardedBytes(5, 91);
-    ASSERT_EVENTS_CameraRestarted_SIZE(0);
-    ASSERT_EQ(this->m_frameCount, 0u);
-    // READY, idle
-    this->setupNominal();
-    this->powerOnLine();
-    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 21, bannerHead);
-    ASSERT_EVENTS_CameraRestarted_SIZE(1);
-    ASSERT_EVENTS_CameraRestarted(0, Operation::NONE);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    // mid-download, split across two buffers
-    this->setupNominal();
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 1);
-    this->lineReply(0, PREVIEW_PIXELS, 0);
-    this->lineReply(1, PREVIEW_PIXELS, 1);
-    this->powerOnLine(5);
-    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 21, bannerHead);
-    ASSERT_EVENTS_CameraRestarted_SIZE(1);
-    ASSERT_EVENTS_CameraRestarted(0, Operation::DOWNLOAD);
-    ASSERT_EVENTS_DownloadFailed_SIZE(1);
-    ASSERT_EVENTS_DownloadFailed(0, Slot::SLOT_1, 2, DownloadFailCause::CAMERA_RESTART);
-    const ImageHeader header(Slot::SLOT_1, Mode::SD, Resolution::PREVIEW, 64, 48, DEFAULT_EXPOSURE, PREVIEW_LINES);
-    ASSERT_EQ(this->checkProduct(header, PREVIEW_PIXELS, 2, 1), 2u);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 1, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
-              Operation::NONE);
-    // mid-set-up
-    this->clearHistory();
-    this->sendSetup(2);
-    this->pingReply(1, 0, 1, MODE_SLEEP);
-    this->powerOnLine();
-    ASSERT_EVENTS_CameraRestarted(0, Operation::SETUP_CAMERA);
-    ASSERT_EVENTS_SetupFailed_SIZE(1);
-    ASSERT_EVENTS_SetupFailed(0, SetupStep::SET_MODE, FailCause::CAMERA_RESTART);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SETUP_CAMERA, 2, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    // a framed reply following the line in the same buffer is still parsed
-    this->clearHistory();
-    this->sendCmd_PING(0, 3, PingType::MCU);
-    this->dispatch();
-    U8 bytes[KissCamV2Mgr::POWER_ON_LINE_SIZE + 10];
-    ::memcpy(bytes, KissCamV2Mgr::POWER_ON_LINE, KissCamV2Mgr::POWER_ON_LINE_SIZE);
-    const U8 ping[10] = {0x40, CMD_PING, MODE_SLEEP, 0x00, 0x04, 0x01, 0x00, 0x00, 0x07, 0x0D};
-    ::memcpy(&bytes[KissCamV2Mgr::POWER_ON_LINE_SIZE], ping, sizeof ping);
-    this->receive(bytes, sizeof bytes, Drv::ByteStreamStatus::OP_OK);
-    ASSERT_EVENTS_FrameDiscarded_SIZE(1);
-    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 21, bannerHead);
-    ASSERT_EVENTS_CameraRestarted_SIZE(0);
-    ASSERT_EVENTS_PingReply_SIZE(1);
-    ASSERT_EVENTS_PingReply(0, PingType::MCU, 1, 0, 7);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 3, Fw::CmdResponse::OK);
-    // a run ending in a false prefix ("M") at the buffer end is kept until the next framed byte drops it
-    const U8 falsePrefix[2] = {0x11, 0x4D};
-    this->receive(falsePrefix, sizeof falsePrefix, Drv::ByteStreamStatus::OP_OK);
-    ASSERT_EVENTS_FrameDiscarded_SIZE(2);
-    ASSERT_EVENTS_FrameDiscarded(1, DiscardCause::MALFORMED, 1, head(0x11, 0, 0, 0, 0, 0, 0, 0));
-    this->sendCmd_PING(0, 4, PingType::MCU);
-    this->dispatch();
-    this->pingReply(1, 0, 1, MODE_SLEEP);
-    ASSERT_EVENTS_FrameDiscarded_SIZE(3);
-    ASSERT_EVENTS_FrameDiscarded(2, DiscardCause::MALFORMED, 1, head(0x4D, 0, 0, 0, 0, 0, 0, 0));
-    ASSERT_EVENTS_PingReply_SIZE(2);
-    ASSERT_EVENTS_CameraRestarted_SIZE(0);
-    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_PING, 4, Fw::CmdResponse::OK);
 }
 
 void KissCamV2MgrTester::testDownloadFailedSendAndProductFull() {
-    this->setupNominal();
+    this->setMode(MODE_SD);
     // Download frame refused by the driver: the product allocated at the command is delivered empty
     this->m_sendStatus = Drv::ByteStreamStatus::OTHER_ERROR;
-    this->sendCmd_DOWNLOAD(0, 1, Slot::SLOT_1, Resolution::PREVIEW, 0);
+    this->sendCmd_DOWNLOAD(0, 1, Slot::SLOT_1, CaptureMode::SD, Resolution::PREVIEW, 0);
     this->dispatch();
     this->m_sendStatus = Drv::ByteStreamStatus::OP_OK;
     ASSERT_EVENTS_SendFailed_SIZE(1);
@@ -1059,7 +1032,7 @@ void KissCamV2MgrTester::testDownloadFailedSendAndProductFull() {
 
     // Container full: a product one byte short of the requested size cannot take the last line
     this->m_productGetShrink = 1;
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 3);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 3);
     const U16 linesThatFit = PREVIEW_LINES - 1;
     for (U16 line = 0; line <= linesThatFit; line++) {
         ASSERT_EVENTS_DownloadFailed_SIZE(0);
@@ -1068,20 +1041,20 @@ void KissCamV2MgrTester::testDownloadFailedSendAndProductFull() {
     this->m_productGetShrink = 0;
     ASSERT_EVENTS_DownloadFailed_SIZE(1);
     ASSERT_EVENTS_DownloadFailed(0, Slot::SLOT_1, linesThatFit, DownloadFailCause::PRODUCT_FULL);
-    const ImageHeader header(Slot::SLOT_1, Mode::SD, Resolution::PREVIEW, 64, 48, DEFAULT_EXPOSURE, PREVIEW_LINES);
+    const ImageHeader header(Slot::SLOT_1, Mode::SD, Resolution::PREVIEW, 64, 48, UNKNOWN_EXPOSURE, PREVIEW_LINES);
     ASSERT_EQ(this->checkProduct(header, PREVIEW_PIXELS, linesThatFit, 1), linesThatFit);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 3, Fw::CmdResponse::EXECUTION_ERROR);
 }
 
 void KissCamV2MgrTester::testDownloadAbortCommanded() {
-    this->setupNominal();
+    this->setMode(MODE_SD);
     this->sendCmd_DOWNLOAD_ABORT(0, 1);
     this->dispatch();
     ASSERT_EVENTS_CommandRejected(0, Operation::DOWNLOAD_ABORT, RejectCause::NO_DOWNLOAD);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD_ABORT, 1, Fw::CmdResponse::EXECUTION_ERROR);
     this->clearHistory();
 
-    this->startDownload(Slot::SLOT_3, Resolution::FULL, 2);
+    this->startDownload(Slot::SLOT_3, MODE_SD, Resolution::FULL, 2);
     this->lineReply(0, FULL_PIXELS, 0);
     this->lineReply(1, FULL_PIXELS, 1);
     // the pixel-count check follows the full-resolution line length too
@@ -1095,22 +1068,22 @@ void KissCamV2MgrTester::testDownloadAbortCommanded() {
     this->sendCmd_DOWNLOAD_ABORT(0, 3);
     this->dispatch();
     ASSERT_CMD_RESPONSE_SIZE(0);  // the pending line is still awaited
-    ASSERT_EQ(this->m_frameCount, 7u);
+    ASSERT_EQ(this->m_frameCount, 4u);
     this->lineReply(2, FULL_PIXELS, 2);
-    ASSERT_EQ(this->m_frameCount, 7u);  // no further request
+    ASSERT_EQ(this->m_frameCount, 4u);  // no further request
     ASSERT_EVENTS_DownloadAborted_SIZE(1);
     ASSERT_EVENTS_DownloadAborted(0, Slot::SLOT_3, 3);
     ASSERT_EVENTS_DownloadFailed_SIZE(0);
     ASSERT_CMD_RESPONSE_SIZE(2);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 2, Fw::CmdResponse::OK);
     ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_DOWNLOAD_ABORT, 3, Fw::CmdResponse::OK);
-    const ImageHeader header(Slot::SLOT_3, Mode::SD, Resolution::FULL, 640, 480, DEFAULT_EXPOSURE, FULL_LINES);
+    const ImageHeader header(Slot::SLOT_3, Mode::SD, Resolution::FULL, 640, 480, UNKNOWN_EXPOSURE, FULL_LINES);
     ASSERT_EQ(this->checkProduct(header, FULL_PIXELS, 3, 3), 3u);
     ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
               Operation::NONE);
     // abort while the pending line times out: no retry, abort completes
     this->clearHistory();
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 4);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 4);
     this->sendCmd_DOWNLOAD_ABORT(0, 5);
     this->dispatch();
     this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
@@ -1120,7 +1093,7 @@ void KissCamV2MgrTester::testDownloadAbortCommanded() {
     ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_DOWNLOAD_ABORT, 5, Fw::CmdResponse::OK);
     // abort before the first line reply; a second abort while one is pending is refused BUSY
     this->clearHistory();
-    this->sendCmd_DOWNLOAD(0, 6, Slot::SLOT_2, Resolution::PREVIEW, 0);
+    this->sendCmd_DOWNLOAD(0, 6, Slot::SLOT_2, CaptureMode::SD, Resolution::PREVIEW, 0);
     this->dispatch();
     this->sendCmd_DOWNLOAD_ABORT(0, 7);
     this->sendCmd_DOWNLOAD_ABORT(0, 8);
@@ -1134,11 +1107,10 @@ void KissCamV2MgrTester::testDownloadAbortCommanded() {
     ASSERT_PRODUCT_SEND_SIZE(1);
     ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_DOWNLOAD, 6, Fw::CmdResponse::OK);
     ASSERT_CMD_RESPONSE(2, KissCamV2Mgr::OPCODE_DOWNLOAD_ABORT, 7, Fw::CmdResponse::OK);
-    this->assertSetupState(SetupState::READY);
 }
 
 void KissCamV2MgrTester::testReplyTimeoutTicks() {
-    this->setupNominal();
+    this->setMode(MODE_SD);
     this->sendCmd_PING(0, 1, PingType::MCU);
     this->dispatch();
     this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS - 1);
@@ -1191,9 +1163,9 @@ void KissCamV2MgrTester::testReplyTimeoutTicks() {
 }
 
 void KissCamV2MgrTester::testCameraErrorReply() {
-    this->setupNominal();
-    this->sendCmd_CAPTURE(0, 1, Slot::SLOT_1, TestPattern::OFF);
-    this->dispatch();
+    this->setMode(MODE_SD);
+    this->sendCapture(Slot::SLOT_1, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 1);
+    this->ack(CMD_SET_EXPOSURE);
     this->errorReply(CMD_CAPTURE, 0x03, 42);
     ASSERT_EVENTS_CameraError_SIZE(1);
     ASSERT_EVENTS_CameraError(0, Operation::CAPTURE, CMD_CAPTURE, ErrorType::WRONG_MODE, 42);
@@ -1201,7 +1173,6 @@ void KissCamV2MgrTester::testCameraErrorReply() {
     ASSERT_TLM_CameraErrors(0, 1);
     ASSERT_EVENTS_CaptureComplete_SIZE(0);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 1, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::READY);
     // an error reply naming another command is not this exchange's reply
     this->sendCmd_PING(0, 2, PingType::MCU);
     this->dispatch();
@@ -1214,7 +1185,7 @@ void KissCamV2MgrTester::testCameraErrorReply() {
 }
 
 void KissCamV2MgrTester::testMalformedAndStrayFrames() {
-    this->setupNominal();
+    this->setMode(MODE_SD);
     // no operation in progress
     this->pingReply(1, 0, 1);
     ASSERT_EVENTS_FrameDiscarded_SIZE(1);
@@ -1283,28 +1254,142 @@ void KissCamV2MgrTester::testMalformedAndStrayFrames() {
     ASSERT_CMD_RESPONSE_SIZE(2);
     this->pingReply(1, 0, 1);
     ASSERT_CMD_RESPONSE(2, KissCamV2Mgr::OPCODE_PING, 3, Fw::CmdResponse::OK);
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 4);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 4);
     const U8 shortLine[1] = {0};
     this->reply(CMD_DOWNLOAD, MODE_SD, shortLine, sizeof shortLine);
     ASSERT_EQ(this->tlmHistory_MalformedReplies->at(this->tlmHistory_MalformedReplies->size() - 1).arg, 9u);
     ASSERT_EVENTS_DownloadFailed_SIZE(0);
     this->lineReply(0, PREVIEW_PIXELS, 0);
     ASSERT_EQ(this->tlmHistory_LinesDownloaded->at(this->tlmHistory_LinesDownloaded->size() - 1).arg, 1u);
-    // FrameDiscarded is throttled after ten; SETUP_CAMERA clears the throttle
+    // FrameDiscarded is throttled after ten; SET_MODE clears the throttle
     ASSERT_EVENTS_FrameDiscarded_SIZE(10);
     for (U16 line = 1; line < PREVIEW_LINES; line++) {
         this->lineReply(line, PREVIEW_PIXELS, 0);
     }
     ASSERT_EVENTS_DownloadComplete_SIZE(1);
-    this->sendSetup(5);
-    this->ack(CMD_SET_MODE);  // not the reply to the pending Ping
+    this->ack(CMD_PING);  // no operation in progress: discarded, the event throttled
+    ASSERT_EVENTS_FrameDiscarded_SIZE(10);
+    this->sendCmd_SET_MODE(0, 5, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_PING);  // not the reply to the pending Set Mode
     ASSERT_EVENTS_FrameDiscarded_SIZE(11);
-    ASSERT_EVENTS_FrameDiscarded(10, DiscardCause::WRONG_COMMAND, 6, head(0x40, 0x4D, 0x01, 0x00, 0x00, 0x0D, 0, 0));
+    ASSERT_EVENTS_FrameDiscarded(10, DiscardCause::WRONG_COMMAND, 6, head(0x40, 0x50, 0x01, 0x00, 0x00, 0x0D, 0, 0));
+}
+
+void KissCamV2MgrTester::testPowerOnBanner() {
+    const FrameHead bannerHead = head(0x4d, 0x56, 0x50, 0x20, 0x43, 0x61, 0x6d, 0x65);  // "MVP Came"
+    // idle: the line is discarded as stray bytes (REQ-020) and reported as a normal power-on
+    this->powerOnLine();
+    ASSERT_EVENTS_FrameDiscarded_SIZE(1);
+    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 21, bannerHead);
+    ASSERT_TLM_DiscardedBytes(0, 21);
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(1);
+    // split across two receive buffers: still one discard of 21 bytes
+    this->powerOnLine(10);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(2);
+    ASSERT_EVENTS_FrameDiscarded(1, DiscardCause::MALFORMED, 21, bannerHead);
+    ASSERT_TLM_DiscardedBytes(1, 42);
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(2);
+    // noise before the line, line split across buffers: the noise is its own discard
+    U8 mixed[12] = {0xAA, 0x55};
+    ::memcpy(&mixed[2], KissCamV2Mgr::POWER_ON_LINE, 10);
+    this->receive(mixed, sizeof mixed, Drv::ByteStreamStatus::OP_OK);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(3);
+    ASSERT_EVENTS_FrameDiscarded(2, DiscardCause::MALFORMED, 2, head(0xAA, 0x55, 0, 0, 0, 0, 0, 0));
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(2);
+    this->receive(&KissCamV2Mgr::POWER_ON_LINE[10], 11, Drv::ByteStreamStatus::OP_OK);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(4);
+    ASSERT_EVENTS_FrameDiscarded(3, DiscardCause::MALFORMED, 21, bannerHead);
+    ASSERT_TLM_DiscardedBytes(3, 65);
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(3);
+    // a malformed frame (oversize length) immediately followed by the line in one buffer
+    U8 bad[5 + 21] = {START, CMD_PING, MODE_SD, 0xFF, 0xFF};
+    ::memcpy(&bad[5], KissCamV2Mgr::POWER_ON_LINE, 21);
+    this->receive(bad, sizeof bad, Drv::ByteStreamStatus::OP_OK);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(6);
+    ASSERT_EVENTS_FrameDiscarded(4, DiscardCause::MALFORMED, 5, head(START, CMD_PING, MODE_SD, 0xFF, 0xFF, 0, 0, 0));
+    ASSERT_EVENTS_FrameDiscarded(5, DiscardCause::MALFORMED, 21, bannerHead);
+    ASSERT_TLM_DiscardedBytes(5, 91);
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(4);
+    ASSERT_EVENTS_CameraRestarted_SIZE(0);
+    ASSERT_EQ(this->m_frameCount, 0u);
+    ASSERT_CMD_RESPONSE_SIZE(0);
+    // the camera is now expected in Sleep: a reply in Sleep is no mismatch, one in SD is
+    this->sendCmd_PING(0, 1, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    this->setMode(MODE_SD);  // also clears the FrameDiscarded throttle
+    this->powerOnLine();
+    this->sendCmd_PING(0, 2, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SD);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::SLEEP, Mode::SD);
+    // mid-download, split across two buffers
+    this->clearHistory();
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 1);
+    this->lineReply(0, PREVIEW_PIXELS, 0);
+    this->lineReply(1, PREVIEW_PIXELS, 1);
+    this->powerOnLine(5);
+    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 21, bannerHead);
+    ASSERT_EVENTS_CameraRestarted_SIZE(1);
+    ASSERT_EVENTS_CameraRestarted(0, Operation::DOWNLOAD);
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(0);
+    ASSERT_EVENTS_DownloadFailed_SIZE(1);
+    ASSERT_EVENTS_DownloadFailed(0, Slot::SLOT_1, 2, DownloadFailCause::CAMERA_RESTART);
+    const ImageHeader header(Slot::SLOT_1, Mode::SD, Resolution::PREVIEW, 64, 48, UNKNOWN_EXPOSURE, PREVIEW_LINES);
+    ASSERT_EQ(this->checkProduct(header, PREVIEW_PIXELS, 2, 1), 2u);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 1, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
+              Operation::NONE);
+    // mid-capture: no further frame
+    this->clearHistory();
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 2);
+    this->ack(CMD_SET_MODE);
+    const U32 frames = this->m_frameCount;
+    this->powerOnLine();
+    ASSERT_EVENTS_CameraRestarted(0, Operation::CAPTURE);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 2, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EQ(this->m_frameCount, frames);
+    // the camera is in Sleep again: the next CAPTURE sets the mode
+    this->clearHistory();
+    this->captureNominal(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, true);
+    // a framed reply following the line in the same buffer is still parsed, after the operation has failed
+    this->sendCmd_PING(0, 3, PingType::MCU);
+    this->dispatch();
+    U8 bytes[KissCamV2Mgr::POWER_ON_LINE_SIZE + 10];
+    ::memcpy(bytes, KissCamV2Mgr::POWER_ON_LINE, KissCamV2Mgr::POWER_ON_LINE_SIZE);
+    const U8 ping[10] = {0x40, CMD_PING, MODE_SLEEP, 0x00, 0x04, 0x01, 0x00, 0x00, 0x07, 0x0D};
+    ::memcpy(&bytes[KissCamV2Mgr::POWER_ON_LINE_SIZE], ping, sizeof ping);
+    this->receive(bytes, sizeof bytes, Drv::ByteStreamStatus::OP_OK);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(2);
+    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 21, bannerHead);
+    ASSERT_EVENTS_FrameDiscarded(1, DiscardCause::NO_OPERATION, 10,
+                                 head(0x40, CMD_PING, MODE_SLEEP, 0x00, 0x04, 0x01, 0x00, 0x00));
+    ASSERT_EVENTS_CameraRestarted_SIZE(1);
+    ASSERT_EVENTS_CameraRestarted(0, Operation::PING);
+    ASSERT_EVENTS_PingReply_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 3, Fw::CmdResponse::EXECUTION_ERROR);
+    // a run ending in a false prefix ("M") at the buffer end is kept until the next framed byte drops it
+    this->clearHistory();
+    const U8 falsePrefix[2] = {0x11, 0x4D};
+    this->receive(falsePrefix, sizeof falsePrefix, Drv::ByteStreamStatus::OP_OK);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(1);
+    ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::MALFORMED, 1, head(0x11, 0, 0, 0, 0, 0, 0, 0));
+    this->sendCmd_PING(0, 4, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SLEEP);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(2);
+    ASSERT_EVENTS_FrameDiscarded(1, DiscardCause::MALFORMED, 1, head(0x4D, 0, 0, 0, 0, 0, 0, 0));
+    ASSERT_EVENTS_PingReply_SIZE(1);
+    ASSERT_EVENTS_CameraRestarted_SIZE(0);
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 4, Fw::CmdResponse::OK);
 }
 
 void KissCamV2MgrTester::testSplitAndCrPayloadReply() {
-    this->setupNominal();
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 1);
+    this->setMode(MODE_SD);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 1);
     // one line reply (72 bytes) whose pixels are all 0x0D, delivered in three buffers
     U8 frame[72];
     frame[0] = START;
@@ -1318,11 +1403,11 @@ void KissCamV2MgrTester::testSplitAndCrPayloadReply() {
     frame[71] = END;
     this->receive(frame, 3);
     this->receive(&frame[3], 40);
-    ASSERT_EQ(this->m_frameCount, 5u);  // still waiting for the rest of the line
+    ASSERT_EQ(this->m_frameCount, 2u);  // still waiting for the rest of the line
     ASSERT_EVENTS_FrameDiscarded_SIZE(0);
     this->receive(&frame[43], 29);
     ASSERT_EVENTS_FrameDiscarded_SIZE(0);
-    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 1, 6);
+    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 1, 3);
     ASSERT_EQ(this->tlmHistory_LinesDownloaded->at(this->tlmHistory_LinesDownloaded->size() - 1).arg, 1u);
     // two replies in one buffer: the second line follows the first
     U8 two[2 * 72];
@@ -1331,103 +1416,131 @@ void KissCamV2MgrTester::testSplitAndCrPayloadReply() {
     two[6] = 0x01;
     two[72 + 6] = 0x02;
     this->receive(two, sizeof two);
-    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 3, 8);
+    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 3, 5);
     ASSERT_EQ(this->tlmHistory_LinesDownloaded->at(this->tlmHistory_LinesDownloaded->size() - 1).arg, 3u);
     // a reply echoing the wrong line number is not this exchange's reply
     this->lineReply(7, PREVIEW_PIXELS, 0);
     ASSERT_EVENTS_FrameDiscarded_SIZE(1);
     ASSERT_EVENTS_FrameDiscarded(0, DiscardCause::WRONG_COMMAND, 72,
                                  head(0x40, 0x44, 0x01, 0x00, 0x42, 0x00, 0x07, 0x00));
-    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 3, 8);
+    this->assertFrame(CMD_DOWNLOAD, 1, 1, 0, 3, 5);
 }
 
 void KissCamV2MgrTester::testModeMismatch() {
-    this->setupNominal();
+    // camera mode unknown: the mode byte of the first reply, an error reply here, is not checked ...
     this->sendCmd_PING(0, 1, PingType::MCU);
     this->dispatch();
-    this->pingReply(1, 0, 1, MODE_HD);
-    ASSERT_EVENTS_ModeMismatch_SIZE(1);
-    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::HD);
-    ASSERT_EVENTS_PingReply_SIZE(0);
+    this->errorReply(CMD_PING, 0x01, 4, MODE_HD);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
     ASSERT_TLM_CameraMode(0, Mode::HD);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 1, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    // during set-up the mode is not yet commanded: the first ping may report Sleep (see setupNominal)
-    // a push reply reporting the wrong mode fails the push with MODE_MISMATCH
-    this->setupNominal();
-    this->setExposure(10);
-    this->tick();
-    this->ack(CMD_SET_EXPOSURE, MODE_SLEEP);
-    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
-    ASSERT_EVENTS_SettingPushFailed(0, Setting::EXPOSURE, FailCause::MODE_MISMATCH);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    // a line reply in the wrong mode ends the download and the READY state
-    this->setupNominal(MODE_SD, 10);
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 3);
+    // ... and becomes the expected mode
+    this->clearHistory();
+    this->sendCmd_PING(0, 2, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SD);
+    ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::HD, Mode::SD);
+    ASSERT_EVENTS_PingReply_SIZE(0);
+    ASSERT_TLM_CameraMode(0, Mode::SD);
+    ASSERT_TLM_Exchanges_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 2, Fw::CmdResponse::EXECUTION_ERROR);
+    // the reported mode is expected from then on: the same command again succeeds
+    this->clearHistory();
+    this->sendCmd_PING(0, 3, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SD);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 3, Fw::CmdResponse::OK);
+    // register commands are checked too
+    const U8 cmds[2] = {CMD_READ_REGISTER, CMD_WRITE_REGISTER};
+    for (U32 i = 0; i < 2; i++) {
+        this->setMode(MODE_SD);
+        if (i == 0) {
+            this->sendCmd_READ_REGISTER(0, 4, 0x3012);
+            this->dispatch();
+            this->registerReply(0x3012, 1, MODE_ZOOM);
+        } else {
+            this->sendCmd_WRITE_REGISTER(0, 4, 0x3012, 1);
+            this->dispatch();
+            this->ack(cmds[i], MODE_ZOOM);
+        }
+        ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::ZOOM);
+        ASSERT_EVENTS_RegisterRead_SIZE(0);
+        ASSERT_EVENTS_RegisterWritten_SIZE(0);
+        ASSERT_CMD_RESPONSE(
+            0, cmds[i] == CMD_READ_REGISTER ? KissCamV2Mgr::OPCODE_READ_REGISTER : KissCamV2Mgr::OPCODE_WRITE_REGISTER,
+            4, Fw::CmdResponse::EXECUTION_ERROR);
+    }
+    // a line reply in another mode ends the download
+    this->setMode(MODE_SD);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 5);
     this->lineReply(0, PREVIEW_PIXELS, 0, MODE_HD);
     ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::HD);
     ASSERT_EVENTS_DownloadFailed(0, Slot::SLOT_1, 0, DownloadFailCause::LINE_FAILED);
     ASSERT_PRODUCT_SEND_SIZE(1);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 3, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 5, Fw::CmdResponse::EXECUTION_ERROR);
     // an error reply carries the mode byte too
-    this->setupNominal(MODE_SD, 10);
-    this->sendCmd_CAPTURE(0, 4, Slot::SLOT_0, TestPattern::OFF);
+    this->setMode(MODE_SD);
+    this->sendCmd_READ_REGISTER(0, 6, 0x3012);
     this->dispatch();
-    this->errorReply(CMD_CAPTURE, 0x03, 1, MODE_SLEEP);
+    this->errorReply(CMD_READ_REGISTER, 0x03, 1, MODE_SLEEP);
     ASSERT_EVENTS_CameraError_SIZE(1);
     ASSERT_EVENTS_ModeMismatch_SIZE(1);
     ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
     ASSERT_TLM_CameraMode(0, Mode::SLEEP);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 4, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_READ_REGISTER, 6, Fw::CmdResponse::EXECUTION_ERROR);
     // in a download it ends the download instead of re-requesting the line
-    this->setupNominal(MODE_SD, 10);
+    this->setMode(MODE_SD);
     const U32 frames = this->m_frameCount;
-    this->startDownload(Slot::SLOT_1, Resolution::PREVIEW, 5);
+    this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 7);
     this->errorReply(CMD_DOWNLOAD, 0x03, 2, MODE_SLEEP);
     ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
     ASSERT_EVENTS_LineRetry_SIZE(0);
     ASSERT_EVENTS_DownloadFailed(0, Slot::SLOT_1, 0, DownloadFailCause::LINE_FAILED);
     ASSERT_EQ(this->m_frameCount, frames + 1);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 5, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
-    // a refused Set Mode reports the mode the camera stayed in: no mismatch
-    this->setupNominal(MODE_SD, 10);
-    this->setCameraMode(CaptureMode::HD);
-    this->tick();
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 7, Fw::CmdResponse::EXECUTION_ERROR);
+    // a refused Set Mode reporting the mode the camera stayed in: no mismatch, that mode stays expected
+    this->setMode(MODE_SD);
+    this->sendCmd_SET_MODE(0, 8, Mode::HD);
+    this->dispatch();
     this->errorReply(CMD_SET_MODE, 0x04, 3, MODE_SD);
     ASSERT_EVENTS_ModeMismatch_SIZE(0);
-    ASSERT_EVENTS_SettingPushFailed(0, Setting::CAMERA_MODE, FailCause::CAMERA_ERROR);
-    // nor is one reporting the requested mode
-    this->setupNominal(MODE_HD, 10);
-    this->setCameraMode(CaptureMode::ZOOM);
-    this->tick();
+    ASSERT_EVENTS_CameraError_SIZE(1);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SET_MODE, 8, Fw::CmdResponse::EXECUTION_ERROR);
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 9);
+    ASSERT_EQ(this->m_lastFrame[1], CMD_SET_EXPOSURE);
+    this->ack(CMD_SET_EXPOSURE);
+    this->ack(CMD_CAPTURE);
+    // one reporting the requested mode: no mismatch either, and the camera's mode is unknown afterwards, so
+    // the next reply is not checked and a CAPTURE in the requested mode still sends Set Mode
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 10, Mode::ZOOM);
+    this->dispatch();
     this->errorReply(CMD_SET_MODE, 0x04, 3, MODE_ZOOM);
     ASSERT_EVENTS_ModeMismatch_SIZE(0);
-    ASSERT_EVENTS_SettingPushFailed(0, Setting::CAMERA_MODE, FailCause::CAMERA_ERROR);
-    // any other mode is a mismatch
-    this->setCameraMode(CaptureMode::SD);
-    this->setupNominal(MODE_SD, 10);
-    this->setCameraMode(CaptureMode::HD);
-    this->tick();
-    this->errorReply(CMD_SET_MODE, 0x04, 3, MODE_SLEEP);
-    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
-    ASSERT_EVENTS_SettingPushFailed(0, Setting::CAMERA_MODE, FailCause::MODE_MISMATCH);
-    // not READY: the mode byte of an error reply is not checked
-    this->clearHistory();
-    this->sendCmd_PING(0, 6, PingType::MCU);
-    this->dispatch();
-    this->errorReply(CMD_PING, 0x01, 4, MODE_HD);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SET_MODE, 10, Fw::CmdResponse::EXECUTION_ERROR);
+    this->sendCapture(Slot::SLOT_0, MODE_ZOOM, DEFAULT_EXPOSURE, TestPattern::OFF, 11);
+    ASSERT_EQ(this->m_lastFrame[1], CMD_SET_MODE);
+    this->ack(CMD_SET_MODE, MODE_ZOOM);
+    this->ack(CMD_SET_EXPOSURE, MODE_ZOOM);
+    this->ack(CMD_CAPTURE, MODE_ZOOM);
     ASSERT_EVENTS_ModeMismatch_SIZE(0);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 6, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_CAPTURE, 11, Fw::CmdResponse::OK);
+    // any other mode is a mismatch
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 12, Mode::HD);
+    this->dispatch();
+    this->errorReply(CMD_SET_MODE, 0x04, 3, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::ZOOM, Mode::SLEEP);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SET_MODE, 12, Fw::CmdResponse::EXECUTION_ERROR);
 }
 
 void KissCamV2MgrTester::testReadRegister() {
-    this->setupNominal();
+    this->setMode(MODE_SD);
     this->sendCmd_READ_REGISTER(0, 2, 0x3012);
     this->dispatch();
-    this->assertFrame(CMD_READ_REGISTER, 0x30, 0x12, 0, 0, 5);
+    this->assertFrame(CMD_READ_REGISTER, 0x30, 0x12, 0, 0, 2);
     // address echo mismatch: discarded, exchange still pending
     this->registerReply(0x3013, 0x0100);
     ASSERT_EVENTS_FrameDiscarded_SIZE(1);
@@ -1440,120 +1553,185 @@ void KissCamV2MgrTester::testReadRegister() {
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_READ_REGISTER, 2, Fw::CmdResponse::OK);
 }
 
-void KissCamV2MgrTester::testModeChangeRepushesExposure() {
-    this->setupNominal();
-    this->setCameraMode(CaptureMode::HD);
-    this->tick();
-    this->assertFrame(CMD_SET_MODE, MODE_HD, 0, 0, 0, 5);
-    this->ack(CMD_SET_MODE, MODE_HD);
-    ASSERT_EVENTS_SettingApplied(0, Setting::CAMERA_MODE, MODE_HD);
-    this->assertFrame(CMD_SET_EXPOSURE, 0x02, 0xA0, 0, 0, 6);
-    this->ack(CMD_SET_EXPOSURE, MODE_HD);
-    ASSERT_EVENTS_SettingApplied(1, Setting::EXPOSURE, DEFAULT_EXPOSURE);
-    this->assertSetupState(SetupState::READY);
-    this->tick(3);
-    ASSERT_EQ(this->m_frameCount, 6u);
-    // the new mode is now the commanded mode for the mode check
-    this->sendCmd_PING(0, 1, PingType::MCU);
+void KissCamV2MgrTester::testWriteRegister() {
+    this->setMode(MODE_SD);
+    this->sendCmd_WRITE_REGISTER(0, 1, 0x3012, 0x0155);
     this->dispatch();
-    this->pingReply(1, 0, 1, MODE_HD);
-    ASSERT_EVENTS_ModeMismatch_SIZE(0);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 1, Fw::CmdResponse::OK);
-    // every CAMERA_MODE push (ZOOM, then back to SD) is followed by the exposure push
-    const U8 modes[2] = {MODE_ZOOM, MODE_SD};
-    const CaptureMode::T captureModes[2] = {CaptureMode::ZOOM, CaptureMode::SD};
-    for (U32 i = 0; i < 2; i++) {
-        this->clearHistory();
-        const U32 base = this->m_frameCount;
-        this->setCameraMode(captureModes[i]);
-        this->tick();
-        this->assertFrame(CMD_SET_MODE, modes[i], 0, 0, 0, base + 1);
-        this->ack(CMD_SET_MODE, modes[i]);
-        this->assertFrame(CMD_SET_EXPOSURE, 0x02, 0xA0, 0, 0, base + 2);
-        this->ack(CMD_SET_EXPOSURE, modes[i]);
-        ASSERT_EVENTS_SettingApplied(0, Setting::CAMERA_MODE, modes[i]);
-        ASSERT_EVENTS_SettingApplied(1, Setting::EXPOSURE, DEFAULT_EXPOSURE);
-        this->assertSetupState(SetupState::READY);
-    }
+    ASSERT_TLM_CurrentOperation(0, Operation::WRITE_REGISTER);
+    this->assertFrame(CMD_WRITE_REGISTER, 0x30, 0x12, 0x01, 0x55, 2);
+    // an ACK with a payload is malformed: the exchange stays pending
+    const U8 payload[4] = {0x30, 0x12, 0x01, 0x55};
+    this->reply(CMD_WRITE_REGISTER, MODE_SD, payload, sizeof payload);
+    ASSERT_EVENTS_FrameDiscarded_SIZE(1);
+    ASSERT_EVENTS_RegisterWritten_SIZE(0);
+    ASSERT_CMD_RESPONSE_SIZE(0);
+    this->ack(CMD_WRITE_REGISTER);
+    ASSERT_EVENTS_RegisterWritten_SIZE(1);
+    ASSERT_EVENTS_RegisterWritten(0, 0x3012, 0x0155);
+    ASSERT_TLM_RegisterWritten_SIZE(1);
+    ASSERT_TLM_RegisterWritten(0, RegisterValue(0x3012, 0x0155));
+    ASSERT_TLM_Exposure_SIZE(0);  // a write to the exposure register is not the Exposure channel
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_WRITE_REGISTER, 1, Fw::CmdResponse::OK);
+    ASSERT_EQ(this->m_frameCount, 2u);
+
+    // a CAPTURE in the same mode sends no Set Mode: the write survives, no warning
+    this->clearHistory();
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 2);
+    this->assertFrame(CMD_SET_EXPOSURE, 0x02, 0xA0, 0, 0, 3);
+    this->ack(CMD_SET_EXPOSURE);
+    this->ack(CMD_CAPTURE);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
+    // a CAPTURE in another mode resets the registers: warned once
+    this->sendCapture(Slot::SLOT_0, MODE_ZOOM, DEFAULT_EXPOSURE, TestPattern::OFF, 3);
+    this->ack(CMD_SET_MODE, MODE_ZOOM);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::ZOOM);
+    this->ack(CMD_SET_EXPOSURE, MODE_ZOOM);
+    this->ack(CMD_CAPTURE, MODE_ZOOM);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 0, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE);
+    ASSERT_EVENTS_ModeSet_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
+    this->clearHistory();
+
+    // SET_MODE after a write, to the same mode too
+    this->sendCmd_WRITE_REGISTER(0, 4, 0x3040, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER);
+    this->sendCmd_SET_MODE(0, 5, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::SD);
+    ASSERT_EVENTS_ModeSet_SIZE(1);
+    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_SET_MODE, 5, Fw::CmdResponse::OK);
+
+    // a refused or unanswered write is no write
+    this->clearHistory();
+    this->sendCmd_WRITE_REGISTER(0, 6, 0x3040, 1);
+    this->dispatch();
+    this->errorReply(CMD_WRITE_REGISTER, 0x02, 1);
+    ASSERT_EVENTS_CameraError(0, Operation::WRITE_REGISTER, CMD_WRITE_REGISTER, ErrorType::INVALID_PARAMETER, 1);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_WRITE_REGISTER, 6, Fw::CmdResponse::EXECUTION_ERROR);
+    this->sendCmd_WRITE_REGISTER(0, 7, 0x3040, 1);
+    this->dispatch();
+    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
+    ASSERT_EVENTS_ReplyTimeout(0, Operation::WRITE_REGISTER, CMD_WRITE_REGISTER);
+    ASSERT_CMD_RESPONSE(1, KissCamV2Mgr::OPCODE_WRITE_REGISTER, 7, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EVENTS_RegisterWritten_SIZE(0);
+    ASSERT_TLM_RegisterWritten_SIZE(0);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 0, Mode::HD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_HD);
+    ASSERT_EVENTS_ModeSet_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
+
+    // a Set Mode acknowledged in another mode is a mismatch: the registers are reported lost then, once
+    this->sendCmd_WRITE_REGISTER(0, 10, 0x3040, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER, MODE_HD);
+    this->clearHistory();
+    this->sendCmd_PING(0, 11, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_ZOOM);
+    ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::ZOOM);
+    this->sendCapture(Slot::SLOT_0, MODE_ZOOM, DEFAULT_EXPOSURE, TestPattern::OFF, 12);
+    ASSERT_EQ(this->m_lastFrame[1], CMD_SET_EXPOSURE);
+    this->ack(CMD_SET_EXPOSURE, MODE_ZOOM);
+    this->ack(CMD_CAPTURE, MODE_ZOOM);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    this->setMode(MODE_HD);
+
+    // the camera's power-on line resets the registers itself: the later mode change loses nothing
+    this->sendCmd_WRITE_REGISTER(0, 8, 0x3040, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER, MODE_HD);
+    this->powerOnLine();
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 9, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE);
+    ASSERT_EVENTS_ModeSet_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
 }
 
 void KissCamV2MgrTester::testSendAndAllocationFailure() {
-    // send failure at set-up
+    // the first frame of every command refused by the driver
     this->m_sendStatus = Drv::ByteStreamStatus::SEND_RETRY;
-    this->sendSetup(1);
-    ASSERT_EVENTS_SendFailed(0, Operation::SETUP_CAMERA, Drv::ByteStreamStatus::SEND_RETRY);
-    ASSERT_EVENTS_SetupFailed(0, SetupStep::PING_MCU, FailCause::SEND_FAILED);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_SETUP_CAMERA, 1, Fw::CmdResponse::EXECUTION_ERROR);
-    this->m_sendStatus = Drv::ByteStreamStatus::OP_OK;
-    this->clearHistory();
-    this->setupNominal();
-    // send failure on a command
-    this->m_sendStatus = Drv::ByteStreamStatus::OTHER_ERROR;
-    this->sendCmd_PING(0, 2, PingType::MCU);
+    this->sendCmd_PING(0, 1, PingType::MCU);
     this->dispatch();
-    ASSERT_EVENTS_SendFailed(0, Operation::PING, Drv::ByteStreamStatus::OTHER_ERROR);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 2, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_EVENTS_SendFailed(0, Operation::PING, Drv::ByteStreamStatus::SEND_RETRY);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 1, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
               Operation::NONE);
-    // the first frame of every READY command refused; SLEEP refused ends in NOT_SETUP
-    this->sendCmd_CAPTURE(0, 4, Slot::SLOT_1, TestPattern::OFF);
-    this->sendCmd_DOWNLOAD(0, 5, Slot::SLOT_1, Resolution::FULL, 0);
-    this->sendCmd_READ_REGISTER(0, 6, 0x3012);
-    this->dispatch(3);
-    ASSERT_EVENTS_SendFailed_SIZE(4);
+    this->m_sendStatus = Drv::ByteStreamStatus::OTHER_ERROR;
+    this->sendCmd_CAPTURE(0, 2, Slot::SLOT_1, CaptureMode::SD, DEFAULT_EXPOSURE, TestPattern::OFF);
+    this->sendCmd_DOWNLOAD(0, 3, Slot::SLOT_1, CaptureMode::SD, Resolution::FULL, 0);
+    this->sendCmd_READ_REGISTER(0, 4, 0x3012);
+    this->sendCmd_SET_MODE(0, 5, Mode::SD);
+    this->sendCmd_WRITE_REGISTER(0, 6, 0x3012, 1);
+    this->dispatch(5);
+    ASSERT_EVENTS_SendFailed_SIZE(6);
+    const Operation::T ops[6] = {Operation::PING,          Operation::CAPTURE,  Operation::DOWNLOAD,
+                                 Operation::READ_REGISTER, Operation::SET_MODE, Operation::WRITE_REGISTER};
+    for (U32 i = 1; i < 6; i++) {
+        ASSERT_EVENTS_SendFailed(i, ops[i], Drv::ByteStreamStatus::OTHER_ERROR);
+    }
     ASSERT_EVENTS_DownloadFailed_SIZE(1);
     ASSERT_EVENTS_DownloadFailed(0, Slot::SLOT_1, 0, DownloadFailCause::SEND_FAILED);
     ASSERT_PRODUCT_GET_SIZE(1);  // the product allocated at the command is delivered empty
     ASSERT_PRODUCT_SEND_SIZE(1);
-    ASSERT_CMD_RESPONSE_SIZE(4);
-    for (U32 i = 1; i < 4; i++) {
-        ASSERT_EQ(this->cmdResponseHistory->at(i).cmdSeq, i + 3);
+    ASSERT_CMD_RESPONSE_SIZE(6);
+    for (U32 i = 0; i < 6; i++) {
+        ASSERT_EQ(this->cmdResponseHistory->at(i).cmdSeq, i + 1);
         ASSERT_EQ(this->cmdResponseHistory->at(i).response, Fw::CmdResponse(Fw::CmdResponse::EXECUTION_ERROR));
     }
-    this->assertSetupState(SetupState::READY);
-    this->sendCmd_SLEEP(0, 7);
-    this->dispatch();
-    ASSERT_EVENTS_SendFailed(4, Operation::SLEEP, Drv::ByteStreamStatus::OTHER_ERROR);
-    ASSERT_CMD_RESPONSE(4, KissCamV2Mgr::OPCODE_SLEEP, 7, Fw::CmdResponse::EXECUTION_ERROR);
-    this->assertSetupState(SetupState::NOT_SETUP);
+    ASSERT_EVENTS_ModeSet_SIZE(0);
+    ASSERT_EVENTS_RegisterWritten_SIZE(0);
+    // a later frame of a CAPTURE refused
     this->m_sendStatus = Drv::ByteStreamStatus::OP_OK;
-    this->setupNominal();
+    this->clearHistory();
+    this->sendCapture(Slot::SLOT_1, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 7);
     this->m_sendStatus = Drv::ByteStreamStatus::OTHER_ERROR;
-    // send failure on a push
-    this->setExposure(10);
-    this->tick();
-    ASSERT_EVENTS_SettingPushFailed(0, Setting::EXPOSURE, FailCause::SEND_FAILED);
-    this->assertSetupState(SetupState::NOT_SETUP);
+    this->ack(CMD_SET_MODE);
+    ASSERT_EVENTS_SendFailed(0, Operation::CAPTURE, Drv::ByteStreamStatus::OTHER_ERROR);
+    ASSERT_EVENTS_CaptureComplete_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_CAPTURE, 7, Fw::CmdResponse::EXECUTION_ERROR);
     this->m_sendStatus = Drv::ByteStreamStatus::OP_OK;
     this->clearHistory();
     // product allocation failure
-    this->setupNominal(MODE_SD, 10);
     this->m_productGetStatus = Fw::Success::FAILURE;
     const U32 frames = this->m_frameCount;
-    this->sendCmd_DOWNLOAD(0, 3, Slot::SLOT_1, Resolution::FULL, 0);
+    this->sendCmd_DOWNLOAD(0, 8, Slot::SLOT_1, CaptureMode::SD, Resolution::FULL, 0);
     this->dispatch();
     ASSERT_EVENTS_ProductAllocationFailed_SIZE(1);
     ASSERT_EVENTS_ProductAllocationFailed(0, static_cast<U32>(imageDataSize(FULL_LINES, FULL_PIXELS)));
     ASSERT_EVENTS_DownloadStarted_SIZE(0);
     ASSERT_PRODUCT_SEND_SIZE(0);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 3, Fw::CmdResponse::EXECUTION_ERROR);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 8, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_EQ(this->m_frameCount, frames);  // no Download frame
-    this->assertSetupState(SetupState::READY);
+    ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
+              Operation::NONE);
 }
 
 void KissCamV2MgrTester::testQueueFullHooks() {
-    // fill the queue with ticks that will not be dispatched, then overflow each input
+    // fill the queue with commands that will not be dispatched yet, then overflow each input
     for (U32 i = 0; i < TEST_INSTANCE_QUEUE_DEPTH; i++) {
         this->sendCmd_PING(0, i, PingType::MCU);
     }
-    this->sendCmd_SETUP_CAMERA(0, 100);
-    this->sendCmd_SLEEP(0, 101);
+    this->sendCmd_SET_MODE(0, 100, Mode::SD);
+    this->sendCmd_WRITE_REGISTER(0, 101, 0x3012, 1);
     this->sendCmd_PING(0, 102, PingType::MCU);
-    this->sendCmd_CAPTURE(0, 103, Slot::SLOT_1, TestPattern::OFF);
-    this->sendCmd_DOWNLOAD(0, 104, Slot::SLOT_1, Resolution::FULL, 0);
+    this->sendCmd_CAPTURE(0, 103, Slot::SLOT_1, CaptureMode::SD, DEFAULT_EXPOSURE, TestPattern::OFF);
+    this->sendCmd_DOWNLOAD(0, 104, Slot::SLOT_1, CaptureMode::SD, Resolution::FULL, 0);
     this->sendCmd_DOWNLOAD_ABORT(0, 105);
     this->sendCmd_READ_REGISTER(0, 106, 0x3012);
-    const FwOpcodeType opcodes[7] = {KissCamV2Mgr::OPCODE_SETUP_CAMERA, KissCamV2Mgr::OPCODE_SLEEP,
+    const FwOpcodeType opcodes[7] = {KissCamV2Mgr::OPCODE_SET_MODE,     KissCamV2Mgr::OPCODE_WRITE_REGISTER,
                                      KissCamV2Mgr::OPCODE_PING,         KissCamV2Mgr::OPCODE_CAPTURE,
                                      KissCamV2Mgr::OPCODE_DOWNLOAD,     KissCamV2Mgr::OPCODE_DOWNLOAD_ABORT,
                                      KissCamV2Mgr::OPCODE_READ_REGISTER};
@@ -1584,7 +1762,7 @@ void KissCamV2MgrTester::testQueueFullHooks() {
     ASSERT_EQ(this->tlmHistory_QueueOverflows->at(this->tlmHistory_QueueOverflows->size() - 1).arg, 13u);
     this->tick();
     ASSERT_EVENTS_QueueOverflow_SIZE(4);
-    // QueueOverflow is throttled after ten; SETUP_CAMERA clears the throttle
+    // QueueOverflow is throttled after ten; SET_MODE clears the throttle
     this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);  // the accepted PING times out: no operation in progress
     this->clearHistory();
     for (U32 cycle = 0; cycle < 3; cycle++) {
@@ -1592,7 +1770,8 @@ void KissCamV2MgrTester::testQueueFullHooks() {
     }
     ASSERT_EVENTS_QueueOverflow_SIZE(6);  // 16 fired since boot, the throttle stops at 10 (4 before clearHistory)
     ASSERT_EQ(this->tlmHistory_QueueOverflows->at(this->tlmHistory_QueueOverflows->size() - 1).arg, 13u + 12u);
-    this->sendSetup(200);
+    this->sendCmd_SET_MODE(0, 200, Mode::SD);
+    this->dispatch();
     this->clearHistory();
     this->overflowCycle();
     ASSERT_EVENTS_QueueOverflow_SIZE(4);
@@ -1601,16 +1780,14 @@ void KissCamV2MgrTester::testQueueFullHooks() {
 
 void KissCamV2MgrTester::testPeriodicChannelWrite() {
     this->tick();
-    ASSERT_TLM_SetupState_SIZE(1);
     ASSERT_TLM_CurrentOperation_SIZE(1);
     ASSERT_TLM_Exchanges_SIZE(1);
     ASSERT_TLM_Exchanges(0, 0);
     ASSERT_TLM_QueueOverflows(0, 0);
     ASSERT_TLM_CameraMode_SIZE(0);  // camera channels only on reply
     this->tick(KissCamConfig::TLM_PERIOD_TICKS - 1);
-    ASSERT_TLM_SetupState_SIZE(1);
+    ASSERT_TLM_CurrentOperation_SIZE(1);
     this->tick();
-    ASSERT_TLM_SetupState_SIZE(2);
     ASSERT_TLM_CurrentOperation_SIZE(2);
     ASSERT_TLM_Exchanges_SIZE(2);
     ASSERT_TLM_CameraErrors_SIZE(2);
@@ -1624,44 +1801,11 @@ void KissCamV2MgrTester::testPeriodicChannelWrite() {
     ASSERT_TLM_CameraMode_SIZE(0);
     // on change
     this->clearHistory();
-    this->sendSetup();
-    ASSERT_TLM_SetupState_SIZE(1);
-    ASSERT_TLM_SetupState(0, SetupState::SETTING_UP);
-    ASSERT_TLM_CurrentOperation(0, Operation::SETUP_CAMERA);
+    this->sendCmd_SET_MODE(0, 0, Mode::SD);
+    this->dispatch();
+    ASSERT_TLM_CurrentOperation_SIZE(1);
+    ASSERT_TLM_CurrentOperation(0, Operation::SET_MODE);
     ASSERT_TLM_Exchanges_SIZE(0);  // counted on acknowledgement, not on send
-}
-
-void KissCamV2MgrTester::testExposureRangeCheck() {
-    this->setupNominal();
-    const U16 rejected[2] = {KissCamConfig::EXPOSURE_MIN - 1, KissCamConfig::EXPOSURE_MAX + 1};
-    for (U32 i = 0; i < 2; i++) {
-        this->setExposure(rejected[i]);
-        this->tick(2);
-        ASSERT_EVENTS_SettingRejected_SIZE(i + 1);
-        ASSERT_EVENTS_SettingRejected(i, Setting::EXPOSURE, rejected[i], KissCamConfig::EXPOSURE_MIN,
-                                      KissCamConfig::EXPOSURE_MAX);
-        ASSERT_EQ(this->m_frameCount, 4u);
-        this->assertSetupState(SetupState::READY);
-    }
-    const U16 accepted[2] = {KissCamConfig::EXPOSURE_MIN, KissCamConfig::EXPOSURE_MAX};
-    for (U32 i = 0; i < 2; i++) {
-        this->setExposure(accepted[i]);
-        this->tick();
-        this->assertFrame(CMD_SET_EXPOSURE, static_cast<U8>(accepted[i] >> 8), static_cast<U8>(accepted[i] & 0xFF), 0,
-                          0, 5 + i);
-        this->ack(CMD_SET_EXPOSURE);
-    }
-    ASSERT_EVENTS_SettingApplied_SIZE(2);
-    ASSERT_EVENTS_SettingRejected_SIZE(2);
-    // persisted out-of-range value fails set-up at SET_EXPOSURE
-    this->setExposure(KissCamConfig::EXPOSURE_MAX + 1);
-    this->clearHistory();
-    this->sendSetup(5);
-    this->pingReply(1, 0, 1);
-    this->ack(CMD_SET_MODE);
-    ASSERT_EVENTS_SettingRejected_SIZE(1);
-    ASSERT_EVENTS_SetupFailed(0, SetupStep::SET_EXPOSURE, FailCause::OUT_OF_RANGE);
-    ASSERT_EQ(this->m_frameCount, 8u);
 }
 
 void KissCamV2MgrTester::testRunPortSingleQueuedTick() {
@@ -1670,7 +1814,7 @@ void KissCamV2MgrTester::testRunPortSingleQueuedTick() {
     }
     // exactly one tick message is queued: one dispatch runs it (first-tick channel write) ...
     this->dispatch();
-    ASSERT_TLM_SetupState_SIZE(1);
+    ASSERT_TLM_CurrentOperation_SIZE(1);
     // ... and the next message in the queue is the health ping queued afterwards, not another tick
     this->invoke_to_pingIn(0, 1);
     this->dispatch();
@@ -1680,7 +1824,7 @@ void KissCamV2MgrTester::testRunPortSingleQueuedTick() {
         this->invoke_to_run(0, 0);
         this->dispatch();
     }
-    ASSERT_TLM_SetupState_SIZE(2);
+    ASSERT_TLM_CurrentOperation_SIZE(2);
     // the overflow hook clears the atomic: a tick dropped from a full queue does not block later ticks
     for (U32 i = 0; i < TEST_INSTANCE_QUEUE_DEPTH; i++) {
         this->invoke_to_pingIn(0, i);
@@ -1702,11 +1846,14 @@ void KissCamV2MgrTester::testHealthPingAndDrvConnected() {
     this->dispatch();
     ASSERT_EQ(this->m_frameCount, 0u);
     ASSERT_EVENTS_SIZE(0);
-    this->setupNominal();
+    // nor during an operation
+    this->sendCmd_PING(0, 1, PingType::MCU);
+    this->dispatch();
     this->invoke_to_drvConnected(0);
     this->dispatch();
-    ASSERT_EQ(this->m_frameCount, 4u);
-    this->assertSetupState(SetupState::READY);
+    ASSERT_EQ(this->m_frameCount, 1u);
+    ASSERT_EVENTS_SIZE(0);
+    ASSERT_CMD_RESPONSE_SIZE(0);
 }
 
 }  // namespace KissCam
