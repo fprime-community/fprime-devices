@@ -47,8 +47,7 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
         FRAME_END_OFFSET = 6
     };
 
-    static constexpr U16 EXPOSURE_REGISTER = 0x3012;          //!< sensor register read back after an exposure push
-    static constexpr U16 FULL_PIXELS = KissCam::FULL_PIXELS;  //!< pixels per full-resolution line (SDD Table 4)
+    static constexpr U16 FULL_PIXELS = KissCam::FULL_PIXELS;        //!< pixels per full-resolution line (SDD Table 4)
     static constexpr U16 PREVIEW_PIXELS = KissCam::PREVIEW_PIXELS;  //!< pixels per preview line
     static constexpr U16 LINE_ECHO_SIZE = 2;                        //!< line number echoed ahead of the pixels
     static constexpr U16 FULL_LINES = KissCam::FULL_LINES;          //!< line requests per full-resolution slot
@@ -175,7 +174,7 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     //! Send one 7-byte command frame and arm the reply timeout; false when the driver refused it
     bool sendFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4);
 
-    //! Reply timeout, 0xFF reply, mode or exposure-readback mismatch, send failure, or the camera power-on line of the
+    //! Reply timeout, 0xFF reply, mode mismatch, send failure, or the camera power-on line of the
     //! exchange in progress
     void exchangeFailed(FailCause::T cause);
 
@@ -200,8 +199,11 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     //! Validate a complete reply against the exchange in progress, then decode it
     void processReply(const U8* frame, FwSizeType size);
 
-    //! Decode a validated reply payload for the operation in progress
-    void handleReply(Mode::T reported, const U8* payload, U16 length);
+    //! While READY (SLEEP exempt), report a reply whose mode differs from the commanded one; true on a mismatch
+    bool modeMismatch(Mode::T commanded, Mode::T reported);
+
+    //! Decode the validated reply to command `cmd` for the operation in progress
+    void handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 length);
 
     // ----------------------------------------------------------------------
     // Set-up, parameter push, download sequencing

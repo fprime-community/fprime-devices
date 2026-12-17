@@ -718,10 +718,17 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
         this->tlmWrite_CameraInvalidCmds(count);
         this->m_cameraErrors++;
         this->tlmWrite_CameraErrors(this->m_cameraErrors);
+        FailCause::T cause = FailCause::CAMERA_ERROR;
         if (modeByte < Mode::NUM_CONSTANTS) {
-            this->tlmWrite_CameraMode(static_cast<Mode::T>(modeByte));
+            const Mode::T reported = static_cast<Mode::T>(modeByte);
+            this->tlmWrite_CameraMode(reported);
+            // a refused Set Mode may report the mode the camera stayed in or the requested one
+            const bool requested = (cmd == CMD_SET_MODE) && (modeByte == this->m_pendingParams[0]);
+            if ((!requested) && this->modeMismatch(this->m_commandedMode, reported)) {
+                cause = FailCause::MODE_MISMATCH;
+            }
         }
-        this->exchangeFailed(FailCause::CAMERA_ERROR);
+        this->exchangeFailed(cause);
         return;
     }
     if (ack != cmd) {
@@ -754,24 +761,30 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
     }
     const Mode::T reported = static_cast<Mode::T>(modeByte);
     this->tlmWrite_CameraMode(reported);
-    if ((this->m_setupState == SetupState::READY) && (this->m_operation != Operation::SLEEP)) {
-        const Mode::T commanded =
-            (cmd == CMD_SET_MODE) ? static_cast<Mode::T>(this->m_pendingParams[0]) : this->m_commandedMode;
-        if (reported != commanded) {
-            this->log_WARNING_HI_ModeMismatch(commanded, reported);
-            this->exchangeFailed(FailCause::MODE_MISMATCH);
-            return;
-        }
+    const Mode::T commanded =
+        (cmd == CMD_SET_MODE) ? static_cast<Mode::T>(this->m_pendingParams[0]) : this->m_commandedMode;
+    if (this->modeMismatch(commanded, reported)) {
+        this->exchangeFailed(FailCause::MODE_MISMATCH);
+        return;
     }
     this->m_exchanges++;
     this->tlmWrite_Exchanges(this->m_exchanges);
     this->m_pendingCmd = 0;
-    this->handleReply(reported, payload, length);
+    this->handleReply(cmd, reported, payload, length);
 }
 
-void KissCamV2Mgr::handleReply(Mode::T reported, const U8* payload, U16 length) {
+bool KissCamV2Mgr::modeMismatch(Mode::T commanded, Mode::T reported) {
+    if ((this->m_setupState != SetupState::READY) || (this->m_operation == Operation::SLEEP) ||
+        (reported == commanded)) {
+        return false;
+    }
+    this->log_WARNING_HI_ModeMismatch(commanded, reported);
+    return true;
+}
+
+void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 length) {
     FW_ASSERT(payload != nullptr);
-    switch (this->m_txFrame[1]) {
+    switch (cmd) {
         case CMD_PING: {
             const U8 validCmds = payload[0];
             const U8 invalidCmds = payload[1];
@@ -808,27 +821,19 @@ void KissCamV2Mgr::handleReply(Mode::T reported, const U8* payload, U16 length) 
             this->log_ACTIVITY_HI_SettingApplied(Setting::EXPOSURE, this->m_exposureSent);
             this->m_exposure = this->m_exposureSent;
             this->tlmWrite_Exposure(this->m_exposure);
-            this->sendSetupStep(SetupStep::READ_EXPOSURE);
+            if (this->m_operation == Operation::SETUP_CAMERA) {
+                this->sendSetupStep(SetupStep::PING_SENSOR);
+            } else {
+                this->finishSetupOrPush();
+            }
             break;
         case CMD_READ_REGISTER: {
             const U16 address = readU16(&payload[0]);
             const U16 value = readU16(&payload[2]);
-            if (this->m_operation == Operation::READ_REGISTER) {
-                this->log_ACTIVITY_HI_RegisterRead(address, value);
-                this->tlmWrite_RegisterValue(RegisterValue(address, value));
-                this->respond(Fw::CmdResponse::OK);
-                this->endOperation();
-            } else {
-                this->log_ACTIVITY_LO_ExposureReadback(this->m_exposureSent, value);
-                this->tlmWrite_ExposureReadback(value);
-                if (value != this->m_exposureSent) {
-                    this->exchangeFailed(FailCause::EXPOSURE_MISMATCH);
-                } else if (this->m_operation == Operation::SETUP_CAMERA) {
-                    this->sendSetupStep(SetupStep::PING_SENSOR);
-                } else {
-                    this->finishSetupOrPush();
-                }
-            }
+            this->log_ACTIVITY_HI_RegisterRead(address, value);
+            this->tlmWrite_RegisterValue(RegisterValue(address, value));
+            this->respond(Fw::CmdResponse::OK);
+            this->endOperation();
             break;
         }
         case CMD_CAPTURE: {
@@ -848,7 +853,7 @@ void KissCamV2Mgr::handleReply(Mode::T reported, const U8* payload, U16 length) 
             this->storeLine(payload, length);
             break;
         default:
-            FW_ASSERT(0, this->m_txFrame[1]);
+            FW_ASSERT(0, cmd);
             break;
     }
 }
@@ -879,9 +884,6 @@ void KissCamV2Mgr::sendSetupStep(SetupStep::T step) {
         case SetupStep::SET_EXPOSURE:
             sent =
                 this->sendFrame(CMD_SET_EXPOSURE, highByte(this->m_exposureSent), lowByte(this->m_exposureSent), 0, 0);
-            break;
-        case SetupStep::READ_EXPOSURE:
-            sent = this->sendFrame(CMD_READ_REGISTER, highByte(EXPOSURE_REGISTER), lowByte(EXPOSURE_REGISTER), 0, 0);
             break;
         default:
             FW_ASSERT(0, static_cast<FwAssertArgType>(step));

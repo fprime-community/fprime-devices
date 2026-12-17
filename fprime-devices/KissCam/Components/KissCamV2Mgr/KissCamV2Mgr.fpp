@@ -85,7 +85,7 @@ module KissCam {
         # the command BUSY and count the drop; the component thread reports QueueOverflow on its next tick.
         # ----------------------------------------------------------------------
 
-        @ Ping MCU, Set Mode (CAMERA_MODE), Set Exposure (EXPOSURE), Read Register 0x3012, Ping MCU+sensor; then READY
+        @ Ping MCU, Set Mode (CAMERA_MODE), Set Exposure (EXPOSURE), Ping MCU+sensor; then READY
         async command SETUP_CAMERA hook
 
         @ Set Mode Sleep; the component returns to NOT_SETUP. Accepted when not set up
@@ -118,7 +118,7 @@ module KissCam {
         @ SETUP_CAMERA accepted; exchanges begin
         event SetupStarted severity activity low format "Camera set-up started"
 
-        @ Every set-up exchange succeeded; settings applied and read back
+        @ Every set-up exchange succeeded; settings applied
         event SetupComplete(mode: CaptureMode, exposure: U16) severity activity high \
             format "Camera set-up complete: mode {} exposure {}"
 
@@ -138,10 +138,6 @@ module KissCam {
         event SettingPushFailed(setting: Setting, cause: FailCause) severity warning high \
             format "Camera setting {} push failed: {}; component NOT_SETUP"
 
-        @ Exposure register 0x3012 read back after an exposure push
-        event ExposureReadback(pushed: U16, readback: U16) severity activity low \
-            format "Exposure pushed {} read back {}"
-
         @ Set Mode Sleep acknowledged; the component is NOT_SETUP
         event SleepEntered severity activity high format "Camera in Sleep; component NOT_SETUP"
 
@@ -149,7 +145,7 @@ module KissCam {
         event PingReply(pingType: PingType, validCmds: U8, invalidCmds: U8, uptime: U16) severity activity low \
             format "Camera ping {}: {} valid, {} invalid commands, uptime {} s"
 
-        @ Capture acknowledged; exposure = the Exposure channel value (the last pushed or read-back exposure; the ACK carries none)
+        @ Capture acknowledged; exposure = the Exposure channel value (the last exposure the camera acknowledged; the ACK carries none)
         event CaptureComplete(slot: Slot, testPattern: TestPattern, exposure: U16, mode: Mode) severity activity high \
             format "Captured slot {} (test pattern {}) at exposure {} in mode {}"
 
@@ -230,8 +226,6 @@ module KissCam {
         telemetry CameraMode: Mode
         @ EXPOSURE value the camera acknowledged, or the exposure of the last Capture reply (steps of 89.5 us)
         telemetry Exposure: U16
-        @ Sensor register 0x3012 from the last readback (steps of 89.5 us)
-        telemetry ExposureReadback: U16
         @ Camera uptime from the last Ping reply (s, rolls over at 65536)
         telemetry CameraUptime: U16 format "{} s"
         @ Valid commands counted by the camera since its boot (last Ping reply; rolls over at 256)

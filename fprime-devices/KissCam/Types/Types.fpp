@@ -45,7 +45,7 @@ module KissCam {
     enum SetupState : U8 {
         NOT_SETUP = 0 @< Settings not applied; only SETUP_CAMERA, SLEEP, PING accepted
         SETTING_UP = 1 @< SETUP_CAMERA exchanges in progress
-        READY = 2 @< Settings applied and read back; all commands accepted
+        READY = 2 @< Settings applied; all commands accepted
     }
     @ Camera error type (datasheet §7.4.9)
     enum ErrorType : U8 {
@@ -61,9 +61,8 @@ module KissCam {
         TIMEOUT = 1 @< No reply within REPLY_TIMEOUT_TICKS
         SEND_FAILED = 2 @< The UART driver refused the command frame
         MODE_MISMATCH = 3 @< Reply mode differs from the commanded mode
-        EXPOSURE_MISMATCH = 4 @< Register 0x3012 readback differs from the pushed EXPOSURE
-        OUT_OF_RANGE = 5 @< A persisted parameter is outside its Table 1 range; nothing was sent
-        CAMERA_RESTART = 6 @< The camera's power-on line arrived while the exchange was pending (REQ-034)
+        OUT_OF_RANGE = 4 @< A persisted parameter is outside its Table 1 range; nothing was sent
+        CAMERA_RESTART = 5 @< The camera's power-on line arrived while the exchange was pending (REQ-034)
     }
     @ Why a ground command was rejected
     enum RejectCause : U8 {
@@ -95,8 +94,7 @@ module KissCam {
         PING_MCU = 0
         SET_MODE = 1
         SET_EXPOSURE = 2
-        READ_EXPOSURE = 3
-        PING_SENSOR = 4
+        PING_SENSOR = 3
     }
     @ Ground commands and the parameter push, for rejection and outcome events
     enum Operation : U8 {
@@ -138,7 +136,7 @@ module KissCam {
         resolution: Resolution
         width: U16 @< Image width in pixels: 640 (FULL) / 64 (PREVIEW); HD 1280 / 128
         height: U16 @< Image height in lines: 480 (FULL) / 48 (PREVIEW); HD 960 / 96
-        exposure: U16 @< The component's last pushed or read-back exposure at download time (the camera reports none)
+        exposure: U16 @< The last exposure the camera acknowledged, at download time (the camera reports none)
         linesExpected: U16 @< ImageLine records in a complete product: 480 (FULL) / 48 (PREVIEW); HD 1920 / 192
     }
 }

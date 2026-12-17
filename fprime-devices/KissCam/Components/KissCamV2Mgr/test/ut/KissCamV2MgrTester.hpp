@@ -75,7 +75,6 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
     void testBusyRejection();
     void testParameterPushIdleOnly();
     void testParameterPushFailure();
-    void testExposureReadbackMismatch();
     void testCaptureReportsExposure();
     void testCommandFrameBytes();
     void testChannelsFromReplies();
@@ -159,7 +158,7 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
     //! Assert the last frame sent, byte for byte, and the number of frames sent so far
     void assertFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4, U32 expectedCount);
 
-    //! Drive the five nominal set-up exchanges after SETUP_CAMERA; leaves the component READY
+    //! Drive the four nominal set-up exchanges after SETUP_CAMERA; leaves the component READY
     void setupNominal(U8 modeByte = MODE_SD, U16 exposure = DEFAULT_EXPOSURE);
 
     //! Send SETUP_CAMERA and dispatch it
