@@ -29,7 +29,7 @@ module KissCam {
         @ was clear, invokes runInternal — at most one run message is ever on the queue
         sync input port run: Svc.Sched
 
-        @ The tick work on the component thread: reply timeouts (KissCamConfig.REPLY_TIMEOUT_TICKS),
+        @ The tick work on the component thread: reply timeouts (parameter REPLY_TIMEOUT_TICKS),
         @ periodic channels. The handler clears the atomic; the queue-full hook clears it too
         @ and counts the drop (QueueInput.RUN_TICK)
         internal port runInternal hook
@@ -53,6 +53,8 @@ module KissCam {
         text event port textEventOut
         telemetry port tlmOut
         time get port timeGetOut
+        param get port prmGetOut
+        param set port prmSetOut
 
         # ----------------------------------------------------------------------
         # Data products (SDD Table 4)
@@ -67,6 +69,19 @@ module KissCam {
 
         @ One product per image: the one slot downloaded (SD, Zoom) or slots 0..3 in order (HD)
         product container Image id 0 default priority KissCamConfig.IMAGE_DP_PRIORITY
+
+        # ----------------------------------------------------------------------
+        # Parameters (SDD Table 1); read when used, never sent to the camera
+        # ----------------------------------------------------------------------
+
+        @ run ticks allowed for one camera reply before the exchange fails. The duration is this count times the
+        @ period of the rate group driving run (20 ticks at 10 Hz for the datasheet's 2000 ms). 0 selects the default (KissCamConfig.REPLY_TIMEOUT_TICKS)
+        param REPLY_TIMEOUT_TICKS: U32 default KissCamConfig.REPLY_TIMEOUT_TICKS \
+            set opcode 7 save opcode 8
+
+        @ Priority of the Image product when DOWNLOAD is commanded with priority 0
+        param IMAGE_DP_PRIORITY: FwDpPriorityType default KissCamConfig.IMAGE_DP_PRIORITY \
+            set opcode 9 save opcode 10
 
         # ----------------------------------------------------------------------
         # Commands (SDD Table 2). Queue-full hooks run in the dispatcher's thread and only answer
@@ -85,7 +100,7 @@ module KissCam {
         @ commanded slot, or of slots 0, 1, 2, 3 when mode is HD (slot must be SLOT_0). mode is the mode the image was
         @ captured in; it is not checked against the camera, whose Download does not depend on its mode.
         @ priority is set on the product at allocation: 1..2^32-1 as commanded (lower is sent first by Svc.DpCatalog),
-        @ 0 selects KissCamConfig.IMAGE_DP_PRIORITY
+        @ 0 selects the parameter IMAGE_DP_PRIORITY
         async command DOWNLOAD(slot: Slot, mode: CaptureMode, resolution: Resolution, $priority: FwDpPriorityType) \
             opcode 2 hook
 

@@ -27,7 +27,7 @@ which is the camera-restart signal (REQ-034). Memory Status is not implemented b
 | REQ-KissCamV2Mgr-015 | A download shall produce one data product per image: Table 4 header, then slot-tagged line records. | Unit Test |
 | REQ-KissCamV2Mgr-016 | A failed or timed-out line reply shall be retried LINE_RETRIES times before the download fails. | Unit Test |
 | REQ-KissCamV2Mgr-017 | A download ended early shall deliver lines received: ACTIVITY_HI event if commanded, WARNING_HI otherwise. | Unit Test |
-| REQ-KissCamV2Mgr-018 | No reply within REPLY_TIMEOUT_TICKS `run` ticks shall fail the exchange with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-018 | No reply within the `REPLY_TIMEOUT_TICKS` parameter's count of `run` ticks shall fail the exchange with a WARNING_HI event. | Unit Test |
 | REQ-KissCamV2Mgr-019 | A camera error reply shall raise a WARNING_HI event carrying command, error type and count. | Unit Test |
 | REQ-KissCamV2Mgr-020 | Bytes outside a frame and out-of-operation, malformed or wrong-command frames shall be discarded and counted with a WARNING_LO event. | Unit Test |
 | REQ-KissCamV2Mgr-021 | A reply (acknowledgement or error) whose mode ≠ the known expected mode shall fail the operation with a WARNING_HI event. | Unit Test |
@@ -43,7 +43,7 @@ which is the camera-restart signal (REQ-034). Memory Status is not implemented b
 | REQ-KissCamV2Mgr-034 | The camera's power-on line (Table 4) shall set the expected mode to Sleep and fail the operation in progress with a WARNING_HI event. | Unit Test |
 | REQ-KissCamV2Mgr-035 | `CAPTURE` and `DOWNLOAD` with `mode` HD shall be rejected with a WARNING_LO event unless slot is SLOT_0. | Unit Test |
 | REQ-KissCamV2Mgr-036 | Capture shall be sent only after a reply of the same `CAPTURE` reporting the commanded mode. | Unit Test |
-| REQ-KissCamV2Mgr-037 | `DOWNLOAD` shall set the `Image` product priority to its `priority` argument, or `IMAGE_DP_PRIORITY` when zero. | Unit Test |
+| REQ-KissCamV2Mgr-037 | `DOWNLOAD` shall set the `Image` product priority to its `priority` argument, or the `IMAGE_DP_PRIORITY` parameter when zero. | Unit Test |
 | REQ-KissCamV2Mgr-038 | `SET_MODE` shall command the given camera mode, Sleep included. | Unit Test |
 | REQ-KissCamV2Mgr-039 | `WRITE_REGISTER` shall write the given value to the given register and report it by event and telemetry. | Unit Test |
 | REQ-KissCamV2Mgr-040 | A Set Mode acknowledged or a mode mismatch after an acknowledged register write shall raise a WARNING_LO event. | Unit Test |
@@ -85,7 +85,7 @@ Hooks are used to report BUSY to the command dispatcher on queue overflow.
 | expected mode | unknown, SLEEP, SD, ZOOM, HD | the mode the component believes the camera is in, see below |
 | registers written | flag | a Write Register was acknowledged since the last acknowledged Set Mode or power-on line; only drives `RegisterWritesLost` |
 | slot exposure | U16 × 4 | exposure of the last acknowledged Capture of each slot (all four for an HD capture), EXPOSURE_UNKNOWN at start and after a Capture frame that got no reply or a reply in another mode (the camera may hold a new image); kept across a camera restart, lost at a software restart |
-| pending exchange | command byte, echoed parameters, ticks waiting | the one frame awaiting a reply; REPLY_TIMEOUT_TICKS bounds the wait |
+| pending exchange | command byte, echoed parameters, ticks waiting | the one frame awaiting a reply; the REPLY_TIMEOUT_TICKS parameter bounds the wait |
 | download bookkeeping | slot, image mode, resolution, lines per slot, lines received, attempt, abort requested, `DpContainer` | the `DOWNLOAD` in progress, see §4 |
 | counters | Table 3 component counters | written on change and every TLM_PERIOD_TICKS ticks |
 
@@ -109,13 +109,14 @@ requested one (the camera's mode is then unknown); any other mode is a mismatch.
 ### 3.4. Configuration and Setup
 
 `KissCamConfig` is a `register_fprime_config` module; a deployment overrides `KissCamConfig.fpp` through its config
-directory. The deployment drives `run` at 10 Hz (REPLY_TIMEOUT_TICKS × period = 2 s, datasheet §7) and opens the UART at
+directory. The constants REPLY_TIMEOUT_TICKS and IMAGE_DP_PRIORITY are the defaults of the parameters of the same name (§5.2).
+The deployment drives `run` at 10 Hz (REPLY_TIMEOUT_TICKS × period = 2 s, datasheet §7) and opens the UART at
 115200 8N1.
 
 ```fpp
-constant REPLY_TIMEOUT_TICKS = 20   # run ticks per reply (2 s at 10 Hz)
+constant REPLY_TIMEOUT_TICKS = 20   # default of the parameter: run ticks per reply (2 s at 10 Hz)
 constant LINE_RETRIES = 3           # re-requests of one line before the download aborts
-constant IMAGE_DP_PRIORITY = 10     # default priority of the Image container
+constant IMAGE_DP_PRIORITY = 10     # default of the parameter: priority of the Image container
 constant TLM_PERIOD_TICKS = 10      # run ticks between periodic channel re-writes (1 s at 10 Hz)
 constant EXPOSURE_MIN = 2            # CAPTURE exposure range the component accepts (datasheet §7.4.4)
 constant EXPOSURE_MAX = 960
@@ -126,9 +127,9 @@ Table 4 — Constants and data-product records
 
 | Name | Value | Meaning |
 |---|---|---|
-| REPLY_TIMEOUT_TICKS | 20 (configurable) | `run` ticks allowed per camera reply (datasheet: 2000 ms) |
+| REPLY_TIMEOUT_TICKS | 20 (configurable) | default of the parameter: `run` ticks allowed per camera reply (datasheet: 2000 ms) |
 | LINE_RETRIES | 3 (configurable) | re-requests of one image line before the download fails |
-| IMAGE_DP_PRIORITY | 10 (configurable) | `Image` product priority when `DOWNLOAD` is commanded with priority 0 (REQ-037) |
+| IMAGE_DP_PRIORITY | 10 (configurable) | default of the parameter: `Image` product priority when `DOWNLOAD` is commanded with priority 0 (REQ-037) |
 | TLM_PERIOD_TICKS | 10 (configurable) | `run` ticks between periodic writes of the component state and counter channels (1 s at 10 Hz) |
 | EXPOSURE_MIN, EXPOSURE_MAX | 2, 960 | `CAPTURE` exposure values the component accepts (datasheet §7.4.4) |
 | EXPOSURE_UNKNOWN | 0xFFFF | `ImageHeader` exposure of a slot with no capture recorded (`KissCam` constant) |
@@ -172,7 +173,7 @@ One `Image` container per downloaded image, allocated at the `DOWNLOAD` command 
 or fails (the records received so far are delivered). The camera's Download does not depend on its mode (§7.4.6), so the
 `mode` argument alone decides one slot or four and the image dimensions; it is not checked against the camera or against
 the capture record, and SD on a slot of an HD image downloads that quadrant. The product priority is set at allocation: the `DOWNLOAD` `priority`
-argument (1..2^32−1; lower is sent first by `Svc.DpCatalog`), or `KissCamConfig.IMAGE_DP_PRIORITY` when it is 0 — priority 0 is
+argument (1..2^32−1; lower is sent first by `Svc.DpCatalog`), or the `IMAGE_DP_PRIORITY` parameter when it is 0 — priority 0 is
 not commandable through `DOWNLOAD`.
 
 | Data product | Kind | Id | Type | Count |
@@ -217,7 +218,7 @@ Table 2 — Commands (ground operations)
 | WRITE_REGISTER | address U16, value U16 | Write Register; address and value are sent as given, with no filter |
 
 The commands are renumbered from opcode 0 (`PING` 0 to `WRITE_REGISTER` 6): sequences and dictionaries built before
-this change must be rebuilt.
+this change must be rebuilt. The parameter set and save commands (§5.2) are opcodes 7 to 10.
 
 A mode change resets the image sensor registers, exposure included (datasheet §6.2):
 
@@ -232,7 +233,17 @@ The vendor warns that incorrect register settings can permanently damage the cam
 
 ### 5.2. Parameters
 
-None. Table 1 (the persisted CAMERA_MODE and EXPOSURE) is removed: both are `CAPTURE` arguments.
+Table 1 — Parameters. Both are read when used and are never sent to the camera; CAMERA_MODE and EXPOSURE are `CAPTURE`
+arguments, not parameters.
+
+| Parameter | Type, default | Use |
+|---|---|---|
+| REPLY_TIMEOUT_TICKS | U32, `KissCamConfig.REPLY_TIMEOUT_TICKS` (20) | `run` ticks allowed for one camera reply (REQ-018); read on every tick of a pending exchange, so a change applies to the exchange in progress. 0, or a parameter not loaded, selects the default. |
+| IMAGE_DP_PRIORITY | FwDpPriorityType, `KissCamConfig.IMAGE_DP_PRIORITY` (10) | `Image` product priority when `DOWNLOAD` is commanded with priority 0 (REQ-037); read at the `DOWNLOAD` command; a parameter not loaded leaves the container's default |
+
+REPLY_TIMEOUT_TICKS is a count of `run` ticks, not a duration: the timeout is the count times the period of the rate
+group that drives `run`. 20 gives the datasheet's 2 s only at 10 Hz; a deployment running the component at another
+rate must change the default or the parameter (for example 2 at 1 Hz, 200 at 100 Hz).
 
 ### 5.3. Telemetry
 
@@ -270,7 +281,7 @@ Table 3 — Telemetry
 | RegisterRead(address, value) | ACTIVITY_HI | Read Register acknowledged |
 | CommandRejected(operation, cause) | WARNING_LO | BUSY, NO_DOWNLOAD, HD_SLOT; response EXECUTION_ERROR (BUSY for cause BUSY) |
 | CameraError(operation, cmdByte, errorType, count) | WARNING_HI | 0xFF reply |
-| ReplyTimeout(operation, cmdByte) | WARNING_HI | REPLY_TIMEOUT_TICKS elapsed |
+| ReplyTimeout(operation, cmdByte) | WARNING_HI | the REPLY_TIMEOUT_TICKS parameter's count of ticks elapsed |
 | FrameDiscarded(cause, bytes, head) | WARNING_LO | NO_OPERATION, MALFORMED, WRONG_COMMAND; first 8 bytes kept; throttle 10 |
 | ModeMismatch(commanded, reported) | WARNING_HI | reply mode ≠ the known expected mode (`commanded`); the operation fails and the reported mode becomes the expected one |
 | CameraRestarted(operation) | WARNING_HI | the POWER_ON_LINE arrived during an operation, which fails; expected mode Sleep |
@@ -407,11 +418,11 @@ _Generated by `fth render-sdd-tests` from the plan — do not edit by hand; the 
 | testDownloadFullAndPreview | 480 / 48 ordered line requests of the commanded slot; DownloadStarted and the product header on the first reply (imageMode = the mode argument, also when the camera is in another mode; exposure = the slot's record or EXPOSURE_UNKNOWN; 640×480 / 64×48) + one record per line; ProductsSent | REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015, REQ-KissCamV2Mgr-042 |
 | testDownloadHdFourSlots | DOWNLOAD(SLOT_0, HD, FULL / PREVIEW) with the camera in SD → 4 × 480 / 4 × 48 line requests, slots 0, 1, 2, 3 in order, one product with header imageMode = HD, 1280×960 / 128×96, linesExpected 1920 / 192, slot-tagged records; CAPTURE / DOWNLOAD with mode HD and SLOT_1..3 → CommandRejected(HD_SLOT), no frame; DOWNLOAD(SLOT_2, SD) of the HD image → that quadrant | REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015, REQ-KissCamV2Mgr-035, REQ-KissCamV2Mgr-042 |
 | testSlotExposureRecord | Header exposure per slot = its last acknowledged Capture; EXPOSURE_UNKNOWN when none; a refused capture or one that failed before the Capture frame records nothing; a Capture frame with no reply or a reply in another mode records EXPOSURE_UNKNOWN; kept across a mode change and the power-on line; an HD capture records the four slots | REQ-KissCamV2Mgr-041 |
-| testDownloadPriority | DOWNLOAD(SLOT_1, SD, PREVIEW, 7 / 1 / 0xFFFFFFFF) → product header priority as commanded; priority 0 → IMAGE_DP_PRIORITY (10) | REQ-KissCamV2Mgr-037 |
+| testDownloadPriority | DOWNLOAD(SLOT_1, SD, PREVIEW, 7 / 1 / 0xFFFFFFFF) → product header priority as commanded; priority 0 → IMAGE_DP_PRIORITY (default 10, then the parameter value) | REQ-KissCamV2Mgr-037 |
 | testDownloadLineRetryAndFail | Line timeout retried LINE_RETRIES times then DownloadFailed LINE_FAILED (WARNING_HI), partial product sent | REQ-KissCamV2Mgr-016, REQ-KissCamV2Mgr-017 |
 | testDownloadFailedSendAndProductFull | Download frame refused → DownloadFailed SEND_FAILED; container full → PRODUCT_FULL | REQ-KissCamV2Mgr-017, REQ-KissCamV2Mgr-024 |
 | testDownloadAbortCommanded | DOWNLOAD_ABORT during download → DownloadAborted (ACTIVITY_HI), partial product sent; rejected NO_DOWNLOAD when idle | REQ-KissCamV2Mgr-017, REQ-KissCamV2Mgr-026 |
-| testReplyTimeoutTicks | Exchange fails after exactly REPLY_TIMEOUT_TICKS run ticks; Timeouts channel | REQ-KissCamV2Mgr-018 |
+| testReplyTimeoutTicks | Exchange fails after exactly REPLY_TIMEOUT_TICKS run ticks (default, parameter value, 0 = default); Timeouts channel | REQ-KissCamV2Mgr-018 |
 | testCameraErrorReply | 0xFF reply → CameraError(operation, cmdByte, errorType, count), LastCameraError, CameraErrors | REQ-KissCamV2Mgr-019 |
 | testMalformedAndStrayFrames | Bad length, wrong command byte, late reply, non-OK buffer → FrameDiscarded, DiscardedBytes, resync on 0x40; SET_MODE clears the throttle | REQ-KissCamV2Mgr-020 |
 | testPowerOnBanner | POWER_ON_LINE in one buffer and split across two: idle → FrameDiscarded(MALFORMED, 21, head "MVP Came"), DiscardedBytes += 21, CameraPoweredOn, expected mode Sleep; mid-DOWNLOAD → DownloadFailed(slot, n, CAMERA_RESTART), partial product sent, CameraRestarted(DOWNLOAD); mid-CAPTURE and mid-PING → CameraRestarted, EXECUTION_ERROR, no further frame; the following framed reply still parsed | REQ-KissCamV2Mgr-020, REQ-KissCamV2Mgr-034 |
