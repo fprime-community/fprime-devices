@@ -1,6 +1,6 @@
 module KissCam {
     @ Compile-time configuration of the KissCAM V2 manager (SDD Table 4). Timeouts are counts of
-    @ SunCamMgr `run` ticks; the deployment chooses the rate-group period.
+    @ KissCamV2Mgr `run` ticks; the deployment chooses the rate-group period.
     module KissCamConfig {
         @ `run` ticks allowed for one camera reply before the exchange fails (datasheet: 2000 ms)
         constant REPLY_TIMEOUT_TICKS = 20

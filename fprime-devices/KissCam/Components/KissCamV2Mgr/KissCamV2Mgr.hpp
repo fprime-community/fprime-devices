@@ -1,21 +1,21 @@
 // ======================================================================
-// \title  SunCamMgr.hpp
-// \brief  hpp file for SunCamMgr component implementation class
+// \title  KissCamV2Mgr.hpp
+// \brief  hpp file for KissCamV2Mgr component implementation class
 // ======================================================================
 
-#ifndef KissCam_SunCamMgr_HPP
-#define KissCam_SunCamMgr_HPP
+#ifndef KissCam_KissCamV2Mgr_HPP
+#define KissCam_KissCamV2Mgr_HPP
 
 #include <atomic>
 
 #include "Os/Mutex.hpp"
-#include "fprime-devices/KissCam/Components/SunCamMgr/SunCamMgrComponentAc.hpp"
+#include "fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2MgrComponentAc.hpp"
 #include "fprime-devices/KissCam/Types/FppConstantsAc.hpp"
 
 namespace KissCam {
 
 //! Manager of one KissCAM V2 camera on a UART byte stream (docs/sdd.md)
-class SunCamMgr final : public SunCamMgrComponentBase {
+class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
   public:
     // ----------------------------------------------------------------------
     // Protocol constants (KissCAM V2 datasheet §7)
@@ -62,12 +62,12 @@ class SunCamMgr final : public SunCamMgrComponentBase {
     // Component construction and destruction
     // ----------------------------------------------------------------------
 
-    //! Construct SunCamMgr object
-    explicit SunCamMgr(const char* const compName  //!< The component name
+    //! Construct KissCamV2Mgr object
+    explicit KissCamV2Mgr(const char* const compName  //!< The component name
     );
 
-    //! Destroy SunCamMgr object
-    ~SunCamMgr();
+    //! Destroy KissCamV2Mgr object
+    ~KissCamV2Mgr();
 
   private:
     // ----------------------------------------------------------------------

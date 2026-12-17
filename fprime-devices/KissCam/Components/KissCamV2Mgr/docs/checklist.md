@@ -1,10 +1,12 @@
 # F´ (F Prime) Component Development Checklist
 
-**Component Name:** SunCamMgr  
+**Component Name:** KissCamV2Mgr  
 **Component Owner:** _[Owner Name]_  
 **Component Contributors:** _[Contributor Names]_  
 **Review Date:** 2026-11-17  
 **Checklist Version:** 1.2.0
+
+_Produced when the component was named `SunCamMgr`: tool-written entries keep the name and paths recorded at their commit._
 
 _Pre-filled by fprime-auto-checklist 0.2.2 for `lib/fprime-devices/fprime-devices/KissCam/Components/SunCamMgr` at `7e85c2694690`. 🟢 YES 68, 🟠 NO 0, ⚪ N/A 5, 🔵 REVIEW 0, ⚫ UNCHECKED 0._
 _Section fingerprints (inputs each section judges): 1=abff151eb64d 2=55f7e1a45cda 3=234ef8f66292 4=0f288cab307e 5=1159acdc79ba_
@@ -81,7 +83,7 @@ _clang-tidy: 44 rules run; 0 finding(s) in autocoded files were set aside (autoc
 | 3.9 | Verify that no floating point expressions are tested for equality/inequality | 🟢 YES @7e85c2694690 | `cpp/fprime/float-equality` 0 findings |
 | 3.10 | Is the precision of floating point numbers sufficient to ensure accuracy and floating-point equivalence is evaluated with margin (i.e. safe floating-point usage), and is not used in a loop control? | 🟢 YES @7e85c2694690 | `cpp/fprime/float-narrowing` 0 findings<br>`cpp/fprime/float-loop-control` 0 findings<br>`cpp/fprime/float-equality` 0 findings |
 | 3.11 | Are all variables initialized before use? | 🟢 YES @7e85c2694690 | `cpp/fprime/uninitialized-member` 0 findings<br>`cpp/uninitialized-local` 0 findings |
-| 3.12 | Are the priorities of all data products produced by the component configurable via command(s) or parameter(s)? | 🟢 YES @7e85c2694690 overridden by reviewer | I3: container 'Image' priority is not configurable: no command or parameter mentioning 'priority' found<br>DOWNLOAD's `$priority` argument sets the Image container priority (SunCamMgr.fpp, REQ-SunCamMgr-037; UT testDownloadPriority, system test L2-11); I3 only reads command/parameter names |
+| 3.12 | Are the priorities of all data products produced by the component configurable via command(s) or parameter(s)? | 🟢 YES @7e85c2694690 overridden by reviewer | I3: container 'Image' priority is not configurable: no command or parameter mentioning 'priority' found<br>DOWNLOAD's `$priority` argument sets the Image container priority (KissCamV2Mgr.fpp, REQ-KissCamV2Mgr-037; UT testDownloadPriority, system test L2-11); I3 only reads command/parameter names |
 | 3.13 | Are all commands acknowledged with success/failure? | 🟢 YES @7e85c2694690 | `cpp/fprime/command-response` 0 findings |
 | 3.14 | Do all validation failure cases for port and command handlers include a return statement to avoid unintended code execution beyond validation failures? | 🟢 YES @7e85c2694690 | `cpp/fprime/validation-failure-return` 0 findings |
 | 3.15 | Are all internal port interfaces invoked via the auto-coded internal port invoke() function? | 🟢 YES @7e85c2694690 | `cpp/fprime/internal-port-invoke` 0 findings |
@@ -90,7 +92,7 @@ _clang-tidy: 44 rules run; 0 finding(s) in autocoded files were set aside (autoc
 | 3.18 | Assertions shall not be used to validate state that could be dependent on hardware or user input. | 🟢 YES @7e85c2694690 | `cpp/fprime/assert-on-untrusted-input` 0 findings |
 | 3.19 | Verify all ISR code is free of floating point operations | 🟢 YES @7e85c2694690 | `cpp/fprime/no-float-in-isr` 0 findings |
 | 3.20 | Has the ISR code been optimized to minimize length/execution time? | 🟢 YES @7e85c2694690 | `cpp/fprime/isr-complexity` 0 findings |
-| 3.21 | Verify any software state that's expected upon receive of an interrupt is configured prior to enabling/setting conditions that would allow the interrupt to trigger. | ⚪ N/A @e0e2ffca7e47 by review | no interrupt handlers: SunCamMgr is driven by Drv.ByteStreamDriver ports and the scheduler tick (no *_isr/*irq* functions in SunCamMgr.cpp/.hpp) |
+| 3.21 | Verify any software state that's expected upon receive of an interrupt is configured prior to enabling/setting conditions that would allow the interrupt to trigger. | ⚪ N/A @e0e2ffca7e47 by review | no interrupt handlers: KissCamV2Mgr is driven by Drv.ByteStreamDriver ports and the scheduler tick (no *_isr/*irq* functions in KissCamV2Mgr.cpp/.hpp) |
 | 3.22 | Verify there are no blocking operations in ISRs | 🟢 YES @7e85c2694690 | `cpp/fprime/no-blocking-in-isr` 0 findings |
 | 3.23 | Verify any relevant interrupt enables and interrupts are cleared during initialization and re-enabled selectively as needed. | ⚪ N/A @e0e2ffca7e47 by review | no interrupt enables: no peripheral or ISR configuration in the component (UART owned by the driver component) |
 | 3.24 | Are RateGroup schedule calls non-blocking? | 🟢 YES @7e85c2694690 | `cpp/fprime/no-blocking-in-sched-handler` 0 findings |

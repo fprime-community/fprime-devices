@@ -1,8 +1,8 @@
 module KissCam {
 
-    @ Manager of an MVP Aerospace KissCAM V2 sun camera over a UART byte-stream driver.
+    @ Manager of an MVP Aerospace KissCAM V2 camera over a UART byte-stream driver.
     @ One camera operation at a time; settings (parameters) applied by SETUP_CAMERA; images as data products.
-    active component SunCamMgr {
+    active component KissCamV2Mgr {
 
         # ----------------------------------------------------------------------
         # UART driver (Drv.ByteStreamDriver client, receive made asynchronous)

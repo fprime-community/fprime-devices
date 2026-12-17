@@ -1,9 +1,9 @@
 // ======================================================================
-// \title  SunCamMgr.cpp
-// \brief  cpp file for SunCamMgr component implementation class
+// \title  KissCamV2Mgr.cpp
+// \brief  cpp file for KissCamV2Mgr component implementation class
 // ======================================================================
 
-#include "fprime-devices/KissCam/Components/SunCamMgr/SunCamMgr.hpp"
+#include "fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.hpp"
 
 #include <cstring>
 
@@ -15,28 +15,28 @@ namespace KissCam {
 static_assert(KissCamConfig::REPLY_TIMEOUT_TICKS > 0, "a reply must be allowed at least one run tick");
 static_assert(KissCamConfig::TLM_PERIOD_TICKS > 0, "the periodic channel write divides the tick count");
 
-constexpr FwSizeType SunCamMgr::POWER_ON_LINE_SIZE;  // odr-used by the unit test
-const U8 SunCamMgr::POWER_ON_LINE[SunCamMgr::POWER_ON_LINE_SIZE] = {0x4d, 0x56, 0x50, 0x20, 0x43, 0x61, 0x6d,
-                                                                    0x65, 0x72, 0x61, 0x20, 0x56, 0x32, 0x20,
-                                                                    0x52, 0x53, 0x34, 0x32, 0x32, 0x0d, 0x0a};
+constexpr FwSizeType KissCamV2Mgr::POWER_ON_LINE_SIZE;  // odr-used by the unit test
+const U8 KissCamV2Mgr::POWER_ON_LINE[KissCamV2Mgr::POWER_ON_LINE_SIZE] = {0x4d, 0x56, 0x50, 0x20, 0x43, 0x61, 0x6d,
+                                                                          0x65, 0x72, 0x61, 0x20, 0x56, 0x32, 0x20,
+                                                                          0x52, 0x53, 0x34, 0x32, 0x32, 0x0d, 0x0a};
 
 namespace {
 
 //! Payload length of the acknowledgement of each command (datasheet §7.4); Download is checked separately
 bool expectedPayloadLength(U8 cmd, U16& length) {
     switch (cmd) {
-        case SunCamMgr::CMD_PING:
+        case KissCamV2Mgr::CMD_PING:
             length = 4;
             return true;
-        case SunCamMgr::CMD_SET_MODE:
-        case SunCamMgr::CMD_SET_EXPOSURE:
+        case KissCamV2Mgr::CMD_SET_MODE:
+        case KissCamV2Mgr::CMD_SET_EXPOSURE:
             length = 0;
             return true;
-        case SunCamMgr::CMD_CAPTURE:
+        case KissCamV2Mgr::CMD_CAPTURE:
             // the Capture ACK carries no payload (SDD §Behavior); the exposure used is the Exposure channel value
             length = 0;
             return true;
-        case SunCamMgr::CMD_READ_REGISTER:
+        case KissCamV2Mgr::CMD_READ_REGISTER:
             length = 4;
             return true;
         default:
@@ -66,8 +66,8 @@ Setting::T settingOfStep(SetupStep::T step) {
 // Component construction and destruction
 // ----------------------------------------------------------------------
 
-SunCamMgr::SunCamMgr(const char* const compName)
-    : SunCamMgrComponentBase(compName),
+KissCamV2Mgr::KissCamV2Mgr(const char* const compName)
+    : KissCamV2MgrComponentBase(compName),
       m_setupState(SetupState::NOT_SETUP),
       m_operation(Operation::NONE),
       m_commandedMode(Mode::SLEEP),
@@ -120,17 +120,17 @@ SunCamMgr::SunCamMgr(const char* const compName)
     (void)::memset(this->m_drops, 0, sizeof this->m_drops);
 }
 
-SunCamMgr::~SunCamMgr() {}
+KissCamV2Mgr::~KissCamV2Mgr() {}
 
 // ----------------------------------------------------------------------
 // Handler implementations for typed input ports
 // ----------------------------------------------------------------------
 
-void SunCamMgr::drvConnected_handler(FwIndexType portNum) {
+void KissCamV2Mgr::drvConnected_handler(FwIndexType portNum) {
     // The driver's readiness is not tracked: a frame sent while the port is down fails as SendFailed.
 }
 
-void SunCamMgr::drvReceiveIn_handler(FwIndexType portNum, Fw::Buffer& buffer, const Drv::ByteStreamStatus& status) {
+void KissCamV2Mgr::drvReceiveIn_handler(FwIndexType portNum, Fw::Buffer& buffer, const Drv::ByteStreamStatus& status) {
     const U8* const data = buffer.getData();
     const FwSizeType size = buffer.getSize();
     if ((data != nullptr) && (size > 0)) {
@@ -145,11 +145,11 @@ void SunCamMgr::drvReceiveIn_handler(FwIndexType portNum, Fw::Buffer& buffer, co
     }
 }
 
-void SunCamMgr::pingIn_handler(FwIndexType portNum, U32 key) {
+void KissCamV2Mgr::pingIn_handler(FwIndexType portNum, U32 key) {
     this->pingOut_out(0, key);
 }
 
-void SunCamMgr::run_handler(FwIndexType portNum, U32 context) {
+void KissCamV2Mgr::run_handler(FwIndexType portNum, U32 context) {
     if (!this->m_runQueued.exchange(true)) {
         this->runInternal_internalInterfaceInvoke();
     }
@@ -159,7 +159,7 @@ void SunCamMgr::run_handler(FwIndexType portNum, U32 context) {
 // Handler implementations for commands
 // ----------------------------------------------------------------------
 
-void SunCamMgr::SETUP_CAMERA_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::SETUP_CAMERA_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
     if (!this->acceptCommand(opCode, cmdSeq, Operation::SETUP_CAMERA, Admission::ANY_STATE)) {
         return;
     }
@@ -175,7 +175,7 @@ void SunCamMgr::SETUP_CAMERA_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
     this->sendSetupStep(SetupStep::PING_MCU);
 }
 
-void SunCamMgr::SLEEP_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::SLEEP_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
     if (!this->acceptCommand(opCode, cmdSeq, Operation::SLEEP, Admission::ANY_STATE)) {
         return;
     }
@@ -184,7 +184,7 @@ void SunCamMgr::SLEEP_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
     }
 }
 
-void SunCamMgr::PING_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const KissCam::PingType& pingType) {
+void KissCamV2Mgr::PING_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const KissCam::PingType& pingType) {
     if (!this->acceptCommand(opCode, cmdSeq, Operation::PING, Admission::ANY_STATE)) {
         return;
     }
@@ -194,10 +194,10 @@ void SunCamMgr::PING_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const KissCam::
     }
 }
 
-void SunCamMgr::CAPTURE_cmdHandler(FwOpcodeType opCode,
-                                   U32 cmdSeq,
-                                   const KissCam::Slot& slot,
-                                   const KissCam::TestPattern& testPattern) {
+void KissCamV2Mgr::CAPTURE_cmdHandler(FwOpcodeType opCode,
+                                      U32 cmdSeq,
+                                      const KissCam::Slot& slot,
+                                      const KissCam::TestPattern& testPattern) {
     if (!this->acceptCommand(opCode, cmdSeq, Operation::CAPTURE, Admission::READY_ONLY)) {
         return;
     }
@@ -211,11 +211,11 @@ void SunCamMgr::CAPTURE_cmdHandler(FwOpcodeType opCode,
     }
 }
 
-void SunCamMgr::DOWNLOAD_cmdHandler(FwOpcodeType opCode,
-                                    U32 cmdSeq,
-                                    const KissCam::Slot& slot,
-                                    const KissCam::Resolution& resolution,
-                                    FwDpPriorityType priority) {
+void KissCamV2Mgr::DOWNLOAD_cmdHandler(FwOpcodeType opCode,
+                                       U32 cmdSeq,
+                                       const KissCam::Slot& slot,
+                                       const KissCam::Resolution& resolution,
+                                       FwDpPriorityType priority) {
     if (!this->acceptCommand(opCode, cmdSeq, Operation::DOWNLOAD, Admission::READY_ONLY)) {
         return;
     }
@@ -250,7 +250,7 @@ void SunCamMgr::DOWNLOAD_cmdHandler(FwOpcodeType opCode,
     this->requestLine();
 }
 
-bool SunCamMgr::slotAllowed(Operation::T operation, Slot::T slot) {
+bool KissCamV2Mgr::slotAllowed(Operation::T operation, Slot::T slot) {
     if ((this->m_commandedMode == Mode::HD) && (slot != Slot::SLOT_0)) {
         this->log_WARNING_LO_CommandRejected(operation, RejectCause::HD_SLOT);
         this->respond(Fw::CmdResponse::EXECUTION_ERROR);
@@ -260,7 +260,7 @@ bool SunCamMgr::slotAllowed(Operation::T operation, Slot::T slot) {
     return true;
 }
 
-void SunCamMgr::DOWNLOAD_ABORT_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::DOWNLOAD_ABORT_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
     if (this->m_operation != Operation::DOWNLOAD) {
         this->log_WARNING_LO_CommandRejected(Operation::DOWNLOAD_ABORT, RejectCause::NO_DOWNLOAD);
         this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::EXECUTION_ERROR);
@@ -277,7 +277,7 @@ void SunCamMgr::DOWNLOAD_ABORT_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
     this->m_abortCmdSeq = cmdSeq;
 }
 
-void SunCamMgr::READ_REGISTER_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U16 address) {
+void KissCamV2Mgr::READ_REGISTER_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U16 address) {
     if (!this->acceptCommand(opCode, cmdSeq, Operation::READ_REGISTER, Admission::READY_ONLY)) {
         return;
     }
@@ -290,7 +290,7 @@ void SunCamMgr::READ_REGISTER_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, U16 ad
 // Handler implementations for user-defined internal interfaces
 // ----------------------------------------------------------------------
 
-void SunCamMgr::runInternal_internalInterfaceHandler() {
+void KissCamV2Mgr::runInternal_internalInterfaceHandler() {
     this->m_runQueued = false;
 
     // Drops counted by the queue-full hooks since the last tick
@@ -355,60 +355,60 @@ void SunCamMgr::runInternal_internalInterfaceHandler() {
 // Queue-full hooks
 // ----------------------------------------------------------------------
 
-void SunCamMgr::drvReceiveIn_overflowHook(FwIndexType portNum,
-                                          Fw::Buffer& buffer,
-                                          const Drv::ByteStreamStatus& status) {
+void KissCamV2Mgr::drvReceiveIn_overflowHook(FwIndexType portNum,
+                                             Fw::Buffer& buffer,
+                                             const Drv::ByteStreamStatus& status) {
     this->countDrop(QueueInput::UART_RECEIVE);
     if (buffer.getData() != nullptr) {
         this->drvReceiveReturnOut_out(0, buffer);
     }
 }
 
-void SunCamMgr::pingIn_overflowHook(FwIndexType portNum, U32 key) {
+void KissCamV2Mgr::pingIn_overflowHook(FwIndexType portNum, U32 key) {
     this->countDrop(QueueInput::HEALTH_PING);
 }
 
-void SunCamMgr::runInternal_overflowHook() {
+void KissCamV2Mgr::runInternal_overflowHook() {
     this->m_runQueued = false;
     this->countDrop(QueueInput::RUN_TICK);
 }
 
-void SunCamMgr::SETUP_CAMERA_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::SETUP_CAMERA_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void SunCamMgr::SLEEP_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::SLEEP_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void SunCamMgr::PING_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::PING_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void SunCamMgr::CAPTURE_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::CAPTURE_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void SunCamMgr::DOWNLOAD_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::DOWNLOAD_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void SunCamMgr::DOWNLOAD_ABORT_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::DOWNLOAD_ABORT_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void SunCamMgr::READ_REGISTER_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
+void KissCamV2Mgr::READ_REGISTER_cmdOverflowHook(FwOpcodeType opCode, U32 cmdSeq) {
     this->countDrop(QueueInput::COMMAND);
     this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
 }
 
-void SunCamMgr::parameterUpdated(FwPrmIdType id) {
+void KissCamV2Mgr::parameterUpdated(FwPrmIdType id) {
     Os::ScopeLock lock(this->m_lock);
     if (id == PARAMID_CAMERA_MODE) {
         this->m_modeDirty = true;
@@ -421,7 +421,7 @@ void SunCamMgr::parameterUpdated(FwPrmIdType id) {
 // Command admission and operation bookkeeping
 // ----------------------------------------------------------------------
 
-bool SunCamMgr::acceptCommand(FwOpcodeType opCode, U32 cmdSeq, Operation::T operation, Admission admission) {
+bool KissCamV2Mgr::acceptCommand(FwOpcodeType opCode, U32 cmdSeq, Operation::T operation, Admission admission) {
     if (this->m_operation != Operation::NONE) {
         this->log_WARNING_LO_CommandRejected(operation, RejectCause::BUSY);
         this->cmdResponse_out(opCode, cmdSeq, Fw::CmdResponse::BUSY);
@@ -439,33 +439,33 @@ bool SunCamMgr::acceptCommand(FwOpcodeType opCode, U32 cmdSeq, Operation::T oper
     return true;
 }
 
-void SunCamMgr::countDrop(QueueInput::T source) {
+void KissCamV2Mgr::countDrop(QueueInput::T source) {
     Os::ScopeLock lock(this->m_lock);
     FW_ASSERT(static_cast<FwSizeType>(source) < QueueInput::NUM_CONSTANTS, static_cast<FwAssertArgType>(source));
     this->m_drops[source]++;
 }
 
-void SunCamMgr::respond(Fw::CmdResponse::T response) {
+void KissCamV2Mgr::respond(Fw::CmdResponse::T response) {
     if (this->m_responsePending) {
         this->m_responsePending = false;
         this->cmdResponse_out(this->m_pendingOpCode, this->m_pendingCmdSeq, response);
     }
 }
 
-void SunCamMgr::endOperation() {
+void KissCamV2Mgr::endOperation() {
     this->m_pendingCmd = 0;
     this->m_abortRequested = false;
     this->setOperation(Operation::NONE);
 }
 
-void SunCamMgr::setSetupState(SetupState::T state) {
+void KissCamV2Mgr::setSetupState(SetupState::T state) {
     if (this->m_setupState != state) {
         this->m_setupState = state;
         this->tlmWrite_SetupState(state);
     }
 }
 
-void SunCamMgr::setOperation(Operation::T operation) {
+void KissCamV2Mgr::setOperation(Operation::T operation) {
     if (this->m_operation != operation) {
         this->m_operation = operation;
         this->tlmWrite_CurrentOperation(operation);
@@ -476,7 +476,7 @@ void SunCamMgr::setOperation(Operation::T operation) {
 // Camera exchanges
 // ----------------------------------------------------------------------
 
-bool SunCamMgr::sendFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4) {
+bool KissCamV2Mgr::sendFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4) {
     FW_ASSERT(this->m_pendingCmd == 0, this->m_pendingCmd);
     // a fragment received while no exchange was pending can only be noise or a late reply
     this->discardPartialFrame(DiscardCause::NO_OPERATION);
@@ -502,7 +502,7 @@ bool SunCamMgr::sendFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4) {
     return true;
 }
 
-void SunCamMgr::exchangeFailed(FailCause::T cause) {
+void KissCamV2Mgr::exchangeFailed(FailCause::T cause) {
     this->m_pendingCmd = 0;
     // a reply left incomplete by the failed exchange must not frame the next one
     this->discardPartialFrame(DiscardCause::MALFORMED);
@@ -560,7 +560,7 @@ void SunCamMgr::exchangeFailed(FailCause::T cause) {
     }
 }
 
-void SunCamMgr::assemble(const U8* bytes, FwSizeType size) {
+void KissCamV2Mgr::assemble(const U8* bytes, FwSizeType size) {
     FW_ASSERT(bytes != nullptr);
     for (FwSizeType i = 0; i < size; i++) {
         const U8 byte = bytes[i];
@@ -609,7 +609,7 @@ void SunCamMgr::assemble(const U8* bytes, FwSizeType size) {
     }
 }
 
-void SunCamMgr::discardStrayBefore(FwSizeType keep) {
+void KissCamV2Mgr::discardStrayBefore(FwSizeType keep) {
     FW_ASSERT(static_cast<FwSizeType>(this->m_strayCount) >= keep, static_cast<FwAssertArgType>(this->m_strayCount),
               static_cast<FwAssertArgType>(keep));
     const FwSizeType before = static_cast<FwSizeType>(this->m_strayCount) - keep;
@@ -621,7 +621,7 @@ void SunCamMgr::discardStrayBefore(FwSizeType keep) {
     (void)::memcpy(this->m_strayHead, POWER_ON_LINE, FW_MIN(keep, FRAME_HEAD_SIZE));
 }
 
-void SunCamMgr::strayByte(U8 byte) {
+void KissCamV2Mgr::strayByte(U8 byte) {
     FW_ASSERT(this->m_powerOnMatch < POWER_ON_LINE_SIZE, static_cast<FwAssertArgType>(this->m_powerOnMatch));
     if (this->m_strayCount < FRAME_HEAD_SIZE) {
         this->m_strayHead[this->m_strayCount] = byte;
@@ -638,7 +638,7 @@ void SunCamMgr::strayByte(U8 byte) {
     }
 }
 
-void SunCamMgr::flushStray() {
+void KissCamV2Mgr::flushStray() {
     if (this->m_strayCount > 0) {
         this->discard(DiscardCause::MALFORMED, this->m_strayHead,
                       FW_MIN(static_cast<FwSizeType>(this->m_strayCount), FRAME_HEAD_SIZE), this->m_strayCount);
@@ -647,7 +647,7 @@ void SunCamMgr::flushStray() {
     this->m_powerOnMatch = 0;
 }
 
-void SunCamMgr::powerOnLineReceived() {
+void KissCamV2Mgr::powerOnLineReceived() {
     // stray bytes before the line are their own discard; the line is one discard of 21 bytes (REQ-020)
     this->discardStrayBefore(POWER_ON_LINE_SIZE);
     this->flushStray();
@@ -663,14 +663,14 @@ void SunCamMgr::powerOnLineReceived() {
     this->setSetupState(SetupState::NOT_SETUP);
 }
 
-void SunCamMgr::discardPartialFrame(DiscardCause::T cause) {
+void KissCamV2Mgr::discardPartialFrame(DiscardCause::T cause) {
     if (this->m_rxLen > 0) {
         this->discard(cause, this->m_rx, FW_MIN(this->m_rxLen, FRAME_HEAD_SIZE), static_cast<U32>(this->m_rxLen));
         this->m_rxLen = 0;
     }
 }
 
-void SunCamMgr::discard(DiscardCause::T cause, const U8* bytes, FwSizeType headSize, U32 totalBytes) {
+void KissCamV2Mgr::discard(DiscardCause::T cause, const U8* bytes, FwSizeType headSize, U32 totalBytes) {
     FW_ASSERT(headSize <= FRAME_HEAD_SIZE, static_cast<FwAssertArgType>(headSize));
     U8 headBytes[FRAME_HEAD_SIZE] = {0, 0, 0, 0, 0, 0, 0, 0};
     (void)::memcpy(headBytes, bytes, headSize);
@@ -683,7 +683,7 @@ void SunCamMgr::discard(DiscardCause::T cause, const U8* bytes, FwSizeType headS
     this->log_WARNING_LO_FrameDiscarded(cause, totalBytes, FrameHead(headBytes));
 }
 
-void SunCamMgr::processReply(const U8* frame, FwSizeType size) {
+void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
     FW_ASSERT(frame != nullptr);
     FW_ASSERT(size >= REPLY_HEADER_SIZE + 1, static_cast<FwAssertArgType>(size));
     const U8 ack = frame[1];
@@ -769,7 +769,7 @@ void SunCamMgr::processReply(const U8* frame, FwSizeType size) {
     this->handleReply(reported, payload, length);
 }
 
-void SunCamMgr::handleReply(Mode::T reported, const U8* payload, U16 length) {
+void KissCamV2Mgr::handleReply(Mode::T reported, const U8* payload, U16 length) {
     FW_ASSERT(payload != nullptr);
     switch (this->m_txFrame[1]) {
         case CMD_PING: {
@@ -857,7 +857,7 @@ void SunCamMgr::handleReply(Mode::T reported, const U8* payload, U16 length) {
 // Set-up, parameter push, download sequencing
 // ----------------------------------------------------------------------
 
-void SunCamMgr::sendSetupStep(SetupStep::T step) {
+void KissCamV2Mgr::sendSetupStep(SetupStep::T step) {
     this->m_setupStep = step;
     if ((step == SetupStep::SET_EXPOSURE) && !this->takeExposureParameter()) {
         return;
@@ -892,7 +892,7 @@ void SunCamMgr::sendSetupStep(SetupStep::T step) {
     }
 }
 
-bool SunCamMgr::takeExposureParameter() {
+bool KissCamV2Mgr::takeExposureParameter() {
     Fw::ParamValid valid;  // an INVALID parameter reads as its FPP default, which is in range
     const U16 exposure = this->paramGet_EXPOSURE(valid);
     if (this->exposureInRange(exposure)) {
@@ -910,7 +910,7 @@ bool SunCamMgr::takeExposureParameter() {
     return false;
 }
 
-void SunCamMgr::finishSetupOrPush() {
+void KissCamV2Mgr::finishSetupOrPush() {
     if (this->m_operation == Operation::SETUP_CAMERA) {
         this->log_ACTIVITY_HI_SetupComplete(this->m_modeSent, this->m_exposureSent);
         this->setSetupState(SetupState::READY);
@@ -919,7 +919,7 @@ void SunCamMgr::finishSetupOrPush() {
     this->endOperation();
 }
 
-bool SunCamMgr::exposureInRange(U16 exposure) {
+bool KissCamV2Mgr::exposureInRange(U16 exposure) {
     if ((exposure < static_cast<U16>(KissCamConfig::EXPOSURE_MIN)) ||
         (exposure > static_cast<U16>(KissCamConfig::EXPOSURE_MAX))) {
         this->log_WARNING_LO_SettingRejected(Setting::EXPOSURE, exposure, static_cast<U16>(KissCamConfig::EXPOSURE_MIN),
@@ -929,7 +929,7 @@ bool SunCamMgr::exposureInRange(U16 exposure) {
     return true;
 }
 
-void SunCamMgr::writeImageHeader(Mode::T reported) {
+void KissCamV2Mgr::writeImageHeader(Mode::T reported) {
     // the image mode is the mode byte of the first line reply; HD quadrants double both dimensions
     const bool hd = (this->m_linesExpected > this->m_linesPerSlot);
     const U16 sides = hd ? 2 : 1;
@@ -944,7 +944,7 @@ void SunCamMgr::writeImageHeader(Mode::T reported) {
                                           this->m_linesExpected);
 }
 
-void SunCamMgr::requestLine() {
+void KissCamV2Mgr::requestLine() {
     FW_ASSERT(this->m_linesPerSlot > 0);
     const U8 slot =
         static_cast<U8>(static_cast<U16>(this->m_downloadFirstSlot) + this->m_linesReceived / this->m_linesPerSlot);
@@ -955,7 +955,7 @@ void SunCamMgr::requestLine() {
     }
 }
 
-void SunCamMgr::storeLine(const U8* payload, U16 length) {
+void KissCamV2Mgr::storeLine(const U8* payload, U16 length) {
     FW_ASSERT(payload != nullptr);
     FW_ASSERT(length >= 2, length);
     const FwSizeType pixels = static_cast<FwSizeType>(length) - 2;
@@ -983,7 +983,7 @@ void SunCamMgr::storeLine(const U8* payload, U16 length) {
     }
 }
 
-void SunCamMgr::finishDownload(bool complete) {
+void KissCamV2Mgr::finishDownload(bool complete) {
     if (complete) {
         this->log_ACTIVITY_HI_DownloadComplete(this->m_downloadSlot, this->m_downloadImageMode,
                                                this->m_downloadResolution, this->m_linesExpected,
@@ -994,7 +994,7 @@ void SunCamMgr::finishDownload(bool complete) {
     this->closeDownload(Fw::CmdResponse::OK);
 }
 
-void SunCamMgr::closeDownload(Fw::CmdResponse::T response) {
+void KissCamV2Mgr::closeDownload(Fw::CmdResponse::T response) {
     // the product was allocated at the command: whatever was received is delivered
     this->dpSend(this->m_container);
     this->m_productsSent++;
@@ -1006,7 +1006,7 @@ void SunCamMgr::closeDownload(Fw::CmdResponse::T response) {
     this->endOperation();
 }
 
-void SunCamMgr::failDownload(DownloadFailCause::T cause) {
+void KissCamV2Mgr::failDownload(DownloadFailCause::T cause) {
     this->log_WARNING_HI_DownloadFailed(this->m_downloadSlot, this->m_linesReceived, cause);
     this->closeDownload(Fw::CmdResponse::EXECUTION_ERROR);
 }
@@ -1015,12 +1015,12 @@ void SunCamMgr::failDownload(DownloadFailCause::T cause) {
 // Telemetry
 // ----------------------------------------------------------------------
 
-void SunCamMgr::writeStateChannels() {
+void KissCamV2Mgr::writeStateChannels() {
     this->tlmWrite_SetupState(this->m_setupState);
     this->tlmWrite_CurrentOperation(this->m_operation);
 }
 
-void SunCamMgr::writeCounterChannels() {
+void KissCamV2Mgr::writeCounterChannels() {
     this->tlmWrite_Exchanges(this->m_exchanges);
     this->tlmWrite_CameraErrors(this->m_cameraErrors);
     this->tlmWrite_Timeouts(this->m_timeouts);

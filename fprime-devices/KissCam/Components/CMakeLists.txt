@@ -1,1 +1,1 @@
-add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/SunCamMgr/")
+add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/KissCamV2Mgr/")

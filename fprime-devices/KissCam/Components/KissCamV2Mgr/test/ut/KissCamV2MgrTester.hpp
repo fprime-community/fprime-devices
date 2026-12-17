@@ -1,18 +1,18 @@
 // ======================================================================
-// \title  SunCamMgrTester.hpp
+// \title  KissCamV2MgrTester.hpp
 // \author lestarch-autobot
-// \brief  hpp file for SunCamMgr component test harness implementation class
+// \brief  hpp file for KissCamV2Mgr component test harness implementation class
 // ======================================================================
 
-#ifndef KissCam_SunCamMgrTester_HPP
-#define KissCam_SunCamMgrTester_HPP
+#ifndef KissCam_KissCamV2MgrTester_HPP
+#define KissCam_KissCamV2MgrTester_HPP
 
-#include "fprime-devices/KissCam/Components/SunCamMgr/SunCamMgr.hpp"
-#include "fprime-devices/KissCam/Components/SunCamMgr/SunCamMgrGTestBase.hpp"
+#include "fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.hpp"
+#include "fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2MgrGTestBase.hpp"
 
 namespace KissCam {
 
-class SunCamMgrTester final : public SunCamMgrGTestBase {
+class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
   public:
     // ----------------------------------------------------------------------
     // Constants
@@ -55,11 +55,11 @@ class SunCamMgrTester final : public SunCamMgrGTestBase {
     // Construction and destruction
     // ----------------------------------------------------------------------
 
-    //! Construct object SunCamMgrTester
-    SunCamMgrTester();
+    //! Construct object KissCamV2MgrTester
+    KissCamV2MgrTester();
 
-    //! Destroy object SunCamMgrTester
-    ~SunCamMgrTester();
+    //! Destroy object KissCamV2MgrTester
+    ~KissCamV2MgrTester();
 
   public:
     // ----------------------------------------------------------------------
@@ -191,7 +191,7 @@ class SunCamMgrTester final : public SunCamMgrGTestBase {
     // ----------------------------------------------------------------------
 
     //! The component under test
-    SunCamMgr component;
+    KissCamV2Mgr component;
 
     //! Last frame bytes sent by the component
     U8 m_lastFrame[FRAME_SIZE];

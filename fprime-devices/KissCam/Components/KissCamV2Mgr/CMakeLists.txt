@@ -1,8 +1,8 @@
 register_fprime_module(
     AUTOCODER_INPUTS
-        "${CMAKE_CURRENT_LIST_DIR}/SunCamMgr.fpp"
+        "${CMAKE_CURRENT_LIST_DIR}/KissCamV2Mgr.fpp"
     SOURCES
-        "${CMAKE_CURRENT_LIST_DIR}/SunCamMgr.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/KissCamV2Mgr.cpp"
     DEPENDS
         Drv_ByteStreamDriverModel
         Fw_Buffer
@@ -15,10 +15,10 @@ register_fprime_module(
 
 register_fprime_ut(
     AUTOCODER_INPUTS
-        "${CMAKE_CURRENT_LIST_DIR}/SunCamMgr.fpp"
+        "${CMAKE_CURRENT_LIST_DIR}/KissCamV2Mgr.fpp"
     SOURCES
-        "${CMAKE_CURRENT_LIST_DIR}/test/ut/SunCamMgrTestMain.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/test/ut/SunCamMgrTester.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/test/ut/KissCamV2MgrTestMain.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/test/ut/KissCamV2MgrTester.cpp"
     DEPENDS
         Fw_Dp
     UT_AUTO_HELPERS

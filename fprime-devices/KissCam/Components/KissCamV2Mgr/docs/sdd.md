@@ -1,8 +1,8 @@
-# KissCam::SunCamMgr (Active Component)
+# KissCam::KissCamV2Mgr (Active Component)
 
 ## 1. Introduction
 
-`KissCam::SunCamMgr` is an active F Prime component that manages an MVP Aerospace KissCAM V2 sun camera over a UART
+`KissCam::KissCamV2Mgr` is an active F Prime component that manages an MVP Aerospace KissCAM V2 camera over a UART
 byte-stream driver (115200 baud, 8N1, set by the deployment). It turns ground commands into the camera's seven-byte
 command frames, parses the camera's reply frames, reflects the camera's reported mode, exposure and counters in telemetry
 and events, applies the persisted camera settings (Table 1) at set-up, and delivers each image
@@ -19,42 +19,42 @@ implemented by the camera (§7.4.3) and is not commanded.
 
 | ID | Requirement | Verification |
 |---|---|---|
-| REQ-SunCamMgr-001 | Frames sent and parsed shall comply with Datasheet Rev. 1.3 §7 as qualified by §7.1. | Unit Test |
-| REQ-SunCamMgr-002 | Camera frames shall be sent only for a Table 2 command or Table 1 push. | Unit Test |
-| REQ-SunCamMgr-003 | `SETUP_CAMERA` shall run the Table 2 set-up exchanges in order, then become READY. | Unit Test |
-| REQ-SunCamMgr-004 | A failed set-up step shall return the component to NOT_SETUP with a WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-005 | `SETUP_CAMERA` shall be accepted in NOT_SETUP and READY. | Unit Test |
-| REQ-SunCamMgr-006 | `SLEEP` and `PING` shall be accepted in NOT_SETUP and READY. | Unit Test |
-| REQ-SunCamMgr-007 | `SLEEP` shall command camera mode Sleep and return the component to NOT_SETUP. | Unit Test |
-| REQ-SunCamMgr-008 | Table 2 commands marked READY shall be rejected with a WARNING_LO event when not READY. | Unit Test |
-| REQ-SunCamMgr-009 | A command except `DOWNLOAD_ABORT` during an operation shall be rejected BUSY with a WARNING_LO event. | Unit Test |
-| REQ-SunCamMgr-010 | Table 1 parameters changed while READY shall be pushed when no operation is in progress. | Unit Test |
-| REQ-SunCamMgr-011 | A failed parameter push shall return the component to NOT_SETUP with a WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-012 | Exposure shall be read back from register 0x3012 after every exposure push and reported. | Unit Test |
-| REQ-SunCamMgr-013 | `CAPTURE` shall send Capture with the commanded slot and test-pattern flag and accept the 0-byte ACK. | Unit Test |
-| REQ-SunCamMgr-014 | `DOWNLOAD` shall request every line of each Table 2 image slot in order. | Unit Test |
-| REQ-SunCamMgr-015 | A download shall produce one data product per image: Table 4 header, then slot-tagged line records. | Unit Test |
-| REQ-SunCamMgr-016 | A failed or timed-out line reply shall be retried LINE_RETRIES times before the download fails. | Unit Test |
-| REQ-SunCamMgr-017 | A download ended early shall deliver lines received: ACTIVITY_HI event if commanded, WARNING_HI otherwise. | Unit Test |
-| REQ-SunCamMgr-018 | No reply within REPLY_TIMEOUT_TICKS `run` ticks shall fail the exchange with a WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-019 | A camera error reply shall raise a WARNING_HI event carrying command, error type and count. | Unit Test |
-| REQ-SunCamMgr-020 | Bytes outside a frame and out-of-operation, malformed or wrong-command frames shall be discarded and counted with a WARNING_LO event. | Unit Test |
-| REQ-SunCamMgr-021 | While READY, a reply whose mode ≠ commanded mode shall cause NOT_SETUP with a WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-022 | The component shall report the Table 3 telemetry from the source named for each channel. | Unit Test |
-| REQ-SunCamMgr-023 | Every command outcome and every Table 1 setting applied shall be reported by an event. | Unit Test |
-| REQ-SunCamMgr-024 | A UART send or data-product allocation failure shall end the operation with a WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-025 | Table 2 commands shall run their exchange and report the reply by event and telemetry. | Unit Test |
-| REQ-SunCamMgr-026 | `DOWNLOAD_ABORT` with no download in progress shall be rejected with a WARNING_LO event. | Unit Test |
-| REQ-SunCamMgr-027 | A CAMERA_MODE push shall be followed by an EXPOSURE push and its readback. | Unit Test |
-| REQ-SunCamMgr-028 | An exposure readback differing from the pushed value shall cause NOT_SETUP with a WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-029 | A full queue shall drop the newest input: buffer returned, command answered BUSY, WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-030 | Component state and counter channels shall be written on change and every TLM_PERIOD_TICKS `run` ticks. | Unit Test |
-| REQ-SunCamMgr-031 | An out-of-range EXPOSURE shall send no frame; a push is refused, WARNING_LO event, READY kept. | Unit Test |
-| REQ-SunCamMgr-033 | A Capture outcome shall report the `Exposure` channel value as the exposure used. | Unit Test |
-| REQ-SunCamMgr-034 | The camera's power-on line (Table 4) received while READY shall cause NOT_SETUP with a WARNING_HI event. | Unit Test |
-| REQ-SunCamMgr-035 | In HD, `CAPTURE` and `DOWNLOAD` shall be rejected with a WARNING_LO event unless slot is SLOT_0. | Unit Test |
-| REQ-SunCamMgr-036 | Capture shall be sent only while READY. | Unit Test |
-| REQ-SunCamMgr-037 | `DOWNLOAD` shall set the `Image` product priority to its `priority` argument, or `IMAGE_DP_PRIORITY` when zero. | Unit Test |
+| REQ-KissCamV2Mgr-001 | Frames sent and parsed shall comply with Datasheet Rev. 1.3 §7 as qualified by §7.1. | Unit Test |
+| REQ-KissCamV2Mgr-002 | Camera frames shall be sent only for a Table 2 command or Table 1 push. | Unit Test |
+| REQ-KissCamV2Mgr-003 | `SETUP_CAMERA` shall run the Table 2 set-up exchanges in order, then become READY. | Unit Test |
+| REQ-KissCamV2Mgr-004 | A failed set-up step shall return the component to NOT_SETUP with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-005 | `SETUP_CAMERA` shall be accepted in NOT_SETUP and READY. | Unit Test |
+| REQ-KissCamV2Mgr-006 | `SLEEP` and `PING` shall be accepted in NOT_SETUP and READY. | Unit Test |
+| REQ-KissCamV2Mgr-007 | `SLEEP` shall command camera mode Sleep and return the component to NOT_SETUP. | Unit Test |
+| REQ-KissCamV2Mgr-008 | Table 2 commands marked READY shall be rejected with a WARNING_LO event when not READY. | Unit Test |
+| REQ-KissCamV2Mgr-009 | A command except `DOWNLOAD_ABORT` during an operation shall be rejected BUSY with a WARNING_LO event. | Unit Test |
+| REQ-KissCamV2Mgr-010 | Table 1 parameters changed while READY shall be pushed when no operation is in progress. | Unit Test |
+| REQ-KissCamV2Mgr-011 | A failed parameter push shall return the component to NOT_SETUP with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-012 | Exposure shall be read back from register 0x3012 after every exposure push and reported. | Unit Test |
+| REQ-KissCamV2Mgr-013 | `CAPTURE` shall send Capture with the commanded slot and test-pattern flag and accept the 0-byte ACK. | Unit Test |
+| REQ-KissCamV2Mgr-014 | `DOWNLOAD` shall request every line of each Table 2 image slot in order. | Unit Test |
+| REQ-KissCamV2Mgr-015 | A download shall produce one data product per image: Table 4 header, then slot-tagged line records. | Unit Test |
+| REQ-KissCamV2Mgr-016 | A failed or timed-out line reply shall be retried LINE_RETRIES times before the download fails. | Unit Test |
+| REQ-KissCamV2Mgr-017 | A download ended early shall deliver lines received: ACTIVITY_HI event if commanded, WARNING_HI otherwise. | Unit Test |
+| REQ-KissCamV2Mgr-018 | No reply within REPLY_TIMEOUT_TICKS `run` ticks shall fail the exchange with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-019 | A camera error reply shall raise a WARNING_HI event carrying command, error type and count. | Unit Test |
+| REQ-KissCamV2Mgr-020 | Bytes outside a frame and out-of-operation, malformed or wrong-command frames shall be discarded and counted with a WARNING_LO event. | Unit Test |
+| REQ-KissCamV2Mgr-021 | While READY, a reply whose mode ≠ commanded mode shall cause NOT_SETUP with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-022 | The component shall report the Table 3 telemetry from the source named for each channel. | Unit Test |
+| REQ-KissCamV2Mgr-023 | Every command outcome and every Table 1 setting applied shall be reported by an event. | Unit Test |
+| REQ-KissCamV2Mgr-024 | A UART send or data-product allocation failure shall end the operation with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-025 | Table 2 commands shall run their exchange and report the reply by event and telemetry. | Unit Test |
+| REQ-KissCamV2Mgr-026 | `DOWNLOAD_ABORT` with no download in progress shall be rejected with a WARNING_LO event. | Unit Test |
+| REQ-KissCamV2Mgr-027 | A CAMERA_MODE push shall be followed by an EXPOSURE push and its readback. | Unit Test |
+| REQ-KissCamV2Mgr-028 | An exposure readback differing from the pushed value shall cause NOT_SETUP with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-029 | A full queue shall drop the newest input: buffer returned, command answered BUSY, WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-030 | Component state and counter channels shall be written on change and every TLM_PERIOD_TICKS `run` ticks. | Unit Test |
+| REQ-KissCamV2Mgr-031 | An out-of-range EXPOSURE shall send no frame; a push is refused, WARNING_LO event, READY kept. | Unit Test |
+| REQ-KissCamV2Mgr-033 | A Capture outcome shall report the `Exposure` channel value as the exposure used. | Unit Test |
+| REQ-KissCamV2Mgr-034 | The camera's power-on line (Table 4) received while READY shall cause NOT_SETUP with a WARNING_HI event. | Unit Test |
+| REQ-KissCamV2Mgr-035 | In HD, `CAPTURE` and `DOWNLOAD` shall be rejected with a WARNING_LO event unless slot is SLOT_0. | Unit Test |
+| REQ-KissCamV2Mgr-036 | Capture shall be sent only while READY. | Unit Test |
+| REQ-KissCamV2Mgr-037 | `DOWNLOAD` shall set the `Image` product priority to its `priority` argument, or `IMAGE_DP_PRIORITY` when zero. | Unit Test |
 
 ## 3. Design
 
@@ -62,7 +62,7 @@ implemented by the camera (§7.4.3) and is not commanded.
 
 ```
  drvConnected : Drv.ByteStreamReady ─▶┌─────────────────────────────┐─▶ drvSendOut : Drv.ByteStreamSend
- drvReceiveIn : Drv.ByteStreamData  ─▶│     KissCam.SunCamMgr       │─▶ drvReceiveReturnOut : Fw.BufferSend
+ drvReceiveIn : Drv.ByteStreamData  ─▶│     KissCam.KissCamV2Mgr       │─▶ drvReceiveReturnOut : Fw.BufferSend
  run : Svc.Sched                    ─▶│          (active)           │─▶ pingOut : Svc.Ping
  pingIn : Svc.Ping                  ─▶└─────────────────────────────┘─▶ productGetOut, productSendOut (data products)
 ```
@@ -126,7 +126,7 @@ constant IMAGE_DP_PRIORITY = 10     # default priority of the Image container
 constant TLM_PERIOD_TICKS = 10      # run ticks between periodic channel re-writes (1 s at 10 Hz)
 constant EXPOSURE_MIN = 2            # EXPOSURE range the component sends (datasheet §7.4.4)
 constant EXPOSURE_MAX = 960
-instance sunCamMgr: KissCam.SunCamMgr base id 0x... queue size 64 stack size 65536 priority 100
+instance kissCamV2Mgr: KissCam.KissCamV2Mgr base id 0x... queue size 64 stack size 65536 priority 100
 ```
 
 Table 4 — Constants and data-product records
@@ -284,7 +284,7 @@ The `DOWNLOAD` operation, from the command to the delivered `Image` product:
 ```mermaid
 sequenceDiagram
     participant G as Ground
-    participant M as SunCamMgr
+    participant M as KissCamV2Mgr
     participant U as UART driver
     participant D as DpManager
     G->>M: DOWNLOAD(slot, FULL, priority)
@@ -339,65 +339,65 @@ _Generated by `fth render-sdd-tests` from the plan — do not edit by hand; the 
 
 | Test | Purpose | Requirements |
 |---|---|---|
-| L0-1 | Image identity and boot state | REQ-SunCamMgr-002, REQ-SunCamMgr-030 |
-| L0-2 | Marker round-trip | REQ-SunCamMgr-030 |
-| L2-1 | Set-up from NOT_SETUP and re-entrant from READY | REQ-SunCamMgr-001, REQ-SunCamMgr-003, REQ-SunCamMgr-005, REQ-SunCamMgr-012, REQ-SunCamMgr-022, REQ-SunCamMgr-023 |
-| L2-2 | Ping MCU and MCU+sensor | REQ-SunCamMgr-006, REQ-SunCamMgr-022, REQ-SunCamMgr-025 |
-| L2-3 | Capture test pattern and live frame | REQ-SunCamMgr-001, REQ-SunCamMgr-013, REQ-SunCamMgr-022, REQ-SunCamMgr-025, REQ-SunCamMgr-033 |
-| L2-4 | Preview download → Image data product (decoded) | REQ-SunCamMgr-001, REQ-SunCamMgr-014, REQ-SunCamMgr-015, REQ-SunCamMgr-037 |
-| L2-5 | Full download → Image data product (decoded) | REQ-SunCamMgr-014 |
-| L2-6 | EXPOSURE parameter push and readback | REQ-SunCamMgr-010, REQ-SunCamMgr-012, REQ-SunCamMgr-023 |
-| L2-7 | Sleep from READY and from NOT_SETUP; READY-only command rejected | REQ-SunCamMgr-006, REQ-SunCamMgr-007, REQ-SunCamMgr-008 |
-| L2-8 | Register read of the exposure register | REQ-SunCamMgr-012, REQ-SunCamMgr-025 |
-| L2-9 | CAMERA_MODE push re-pushes exposure | REQ-SunCamMgr-010, REQ-SunCamMgr-012, REQ-SunCamMgr-023, REQ-SunCamMgr-027 |
-| L2-10 | HD capture and preview download → four-quadrant 128×96 product tagged HD | REQ-SunCamMgr-013, REQ-SunCamMgr-014, REQ-SunCamMgr-015, REQ-SunCamMgr-033 |
-| L2-11 | Preview download with commanded priority → Image product priority 7 | REQ-SunCamMgr-037 |
-| L3-1 | EXPOSURE persists across a restart | REQ-SunCamMgr-003, REQ-SunCamMgr-005, REQ-SunCamMgr-010, REQ-SunCamMgr-027 |
-| L5-1 | Busy rejection and commanded download abort | REQ-SunCamMgr-009, REQ-SunCamMgr-017 |
-| L5-3 | Out-of-range exposure refused locally; set-up fails before Set Exposure | REQ-SunCamMgr-002, REQ-SunCamMgr-004, REQ-SunCamMgr-031 |
-| L6-1 | Negative control: READY-only commands refused while NOT_SETUP | REQ-SunCamMgr-002, REQ-SunCamMgr-007, REQ-SunCamMgr-008, REQ-SunCamMgr-026, REQ-SunCamMgr-036 |
-| L6-2 | Negative control: DOWNLOAD_ABORT with no download | REQ-SunCamMgr-026 |
-| L7-1 | Final state: test-pattern capture, preview product on disk | REQ-SunCamMgr-001, REQ-SunCamMgr-013, REQ-SunCamMgr-015 |
-| L8-1 | Camera power-on (human step; run-for-record only, DEFERRED in rehearsal and dry runs) → set-up *(human step; run-for-record only)* | REQ-SunCamMgr-003, REQ-SunCamMgr-020, REQ-SunCamMgr-034, REQ-SunCamMgr-036 |
+| L0-1 | Image identity and boot state | REQ-KissCamV2Mgr-002, REQ-KissCamV2Mgr-030 |
+| L0-2 | Marker round-trip | REQ-KissCamV2Mgr-030 |
+| L2-1 | Set-up from NOT_SETUP and re-entrant from READY | REQ-KissCamV2Mgr-001, REQ-KissCamV2Mgr-003, REQ-KissCamV2Mgr-005, REQ-KissCamV2Mgr-012, REQ-KissCamV2Mgr-022, REQ-KissCamV2Mgr-023 |
+| L2-2 | Ping MCU and MCU+sensor | REQ-KissCamV2Mgr-006, REQ-KissCamV2Mgr-022, REQ-KissCamV2Mgr-025 |
+| L2-3 | Capture test pattern and live frame | REQ-KissCamV2Mgr-001, REQ-KissCamV2Mgr-013, REQ-KissCamV2Mgr-022, REQ-KissCamV2Mgr-025, REQ-KissCamV2Mgr-033 |
+| L2-4 | Preview download → Image data product (decoded) | REQ-KissCamV2Mgr-001, REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015, REQ-KissCamV2Mgr-037 |
+| L2-5 | Full download → Image data product (decoded) | REQ-KissCamV2Mgr-014 |
+| L2-6 | EXPOSURE parameter push and readback | REQ-KissCamV2Mgr-010, REQ-KissCamV2Mgr-012, REQ-KissCamV2Mgr-023 |
+| L2-7 | Sleep from READY and from NOT_SETUP; READY-only command rejected | REQ-KissCamV2Mgr-006, REQ-KissCamV2Mgr-007, REQ-KissCamV2Mgr-008 |
+| L2-8 | Register read of the exposure register | REQ-KissCamV2Mgr-012, REQ-KissCamV2Mgr-025 |
+| L2-9 | CAMERA_MODE push re-pushes exposure | REQ-KissCamV2Mgr-010, REQ-KissCamV2Mgr-012, REQ-KissCamV2Mgr-023, REQ-KissCamV2Mgr-027 |
+| L2-10 | HD capture and preview download → four-quadrant 128×96 product tagged HD | REQ-KissCamV2Mgr-013, REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015, REQ-KissCamV2Mgr-033 |
+| L2-11 | Preview download with commanded priority → Image product priority 7 | REQ-KissCamV2Mgr-037 |
+| L3-1 | EXPOSURE persists across a restart | REQ-KissCamV2Mgr-003, REQ-KissCamV2Mgr-005, REQ-KissCamV2Mgr-010, REQ-KissCamV2Mgr-027 |
+| L5-1 | Busy rejection and commanded download abort | REQ-KissCamV2Mgr-009, REQ-KissCamV2Mgr-017 |
+| L5-3 | Out-of-range exposure refused locally; set-up fails before Set Exposure | REQ-KissCamV2Mgr-002, REQ-KissCamV2Mgr-004, REQ-KissCamV2Mgr-031 |
+| L6-1 | Negative control: READY-only commands refused while NOT_SETUP | REQ-KissCamV2Mgr-002, REQ-KissCamV2Mgr-007, REQ-KissCamV2Mgr-008, REQ-KissCamV2Mgr-026, REQ-KissCamV2Mgr-036 |
+| L6-2 | Negative control: DOWNLOAD_ABORT with no download | REQ-KissCamV2Mgr-026 |
+| L7-1 | Final state: test-pattern capture, preview product on disk | REQ-KissCamV2Mgr-001, REQ-KissCamV2Mgr-013, REQ-KissCamV2Mgr-015 |
+| L8-1 | Camera power-on (human step; run-for-record only, DEFERRED in rehearsal and dry runs) → set-up *(human step; run-for-record only)* | REQ-KissCamV2Mgr-003, REQ-KissCamV2Mgr-020, REQ-KissCamV2Mgr-034, REQ-KissCamV2Mgr-036 |
 <!-- fth:tests:end -->
 
 ### 8.2. Unit Tests
 
 | Test | Description | Requirements |
 |---|---|---|
-| testSetupNominal | Five exchanges in order, READY, SetupComplete, channels reflect mode/exposure | REQ-SunCamMgr-001, REQ-SunCamMgr-003, REQ-SunCamMgr-012, REQ-SunCamMgr-022, REQ-SunCamMgr-023 |
-| testSetupFailsEachStep | Timeout or 0xFF at every step, and out-of-range EXPOSURE before Set Exposure → NOT_SETUP, SetupFailed(step, cause) | REQ-SunCamMgr-004, REQ-SunCamMgr-018, REQ-SunCamMgr-019 |
-| testSetupReentrant | SETUP_CAMERA while READY and after a failed set-up repeats the full sequence | REQ-SunCamMgr-005 |
-| testNoFramesBeforeSetup | No UART frame leaves before SETUP_CAMERA; READY-only commands rejected NOT_READY | REQ-SunCamMgr-002, REQ-SunCamMgr-008 |
-| testNoCaptureWhenNotSetup | CAPTURE before set-up, after SLEEP and after CameraRestarted → CommandRejected(CAPTURE, NOT_READY), no frame on drvSendOut, ImagesCaptured unchanged | REQ-SunCamMgr-036, REQ-SunCamMgr-008 |
-| testSleepAndPingNotSetup | SLEEP and PING exchange from NOT_SETUP; SLEEP ends NOT_SETUP on success and failure | REQ-SunCamMgr-006, REQ-SunCamMgr-007 |
-| testBusyRejection | Every command during an operation answers BUSY except DOWNLOAD_ABORT | REQ-SunCamMgr-009 |
-| testParameterPushIdleOnly | Change during an operation deferred to the next idle READY tick; change while NOT_SETUP applied only by SETUP_CAMERA | REQ-SunCamMgr-010 |
-| testParameterPushFailure | Push timeout / error → NOT_SETUP, SettingPushFailed | REQ-SunCamMgr-011 |
-| testExposureReadbackMismatch | Readback ≠ pushed value → NOT_SETUP, ExposureReadback with both values | REQ-SunCamMgr-012, REQ-SunCamMgr-028 |
-| testCaptureReportsExposure | 0-byte ACK → CaptureComplete(slot, testPattern, Exposure channel value, mode), ImagesCaptured +1; an ACK with a 2-byte payload → FrameDiscarded(MALFORMED), ReplyTimeout(CAPTURE), EXECUTION_ERROR, no CaptureComplete | REQ-SunCamMgr-013, REQ-SunCamMgr-033 |
-| testCommandFrameBytes | Every Table 2 command and Table 1 push leaves as the 7-byte §7.4.x frame, byte for byte | REQ-SunCamMgr-001 |
-| testChannelsFromReplies | Each Table 3 channel equals its named reply field (uptime, RXV/RXF, RegisterValue, LastCameraError, counters) | REQ-SunCamMgr-022 |
-| testOutcomeEventPerCommand | Every Table 2 command's OK and rejected outcome has its event with the named arguments | REQ-SunCamMgr-023 |
-| testDownloadFullAndPreview | SD and ZOOM: 480 / 48 ordered line requests of the commanded slot; DownloadStarted and the product header on the first reply (imageMode = its mode byte, exposure = last pushed, 640×480 / 64×48) + one record per line; ProductsSent | REQ-SunCamMgr-014, REQ-SunCamMgr-015 |
-| testDownloadHdFourSlots | CAMERA_MODE HD: DOWNLOAD(SLOT_0, FULL / PREVIEW) → 4 × 480 / 4 × 48 line requests, slots 0, 1, 2, 3 in order, one product with header imageMode = HD, 1280×960 / 128×96, linesExpected 1920 / 192, slot-tagged records; CAPTURE / DOWNLOAD with SLOT_1..3 in HD → CommandRejected(HD_SLOT), no frame | REQ-SunCamMgr-014, REQ-SunCamMgr-015, REQ-SunCamMgr-035 |
-| testDownloadPriority | DOWNLOAD(SLOT_1, PREVIEW, 7 / 1 / 0xFFFFFFFF) → product header priority as commanded; DOWNLOAD(SLOT_1, PREVIEW, 0) → IMAGE_DP_PRIORITY (10) | REQ-SunCamMgr-037 |
-| testDownloadLineRetryAndFail | Line timeout retried LINE_RETRIES times then DownloadFailed LINE_FAILED (WARNING_HI), partial product sent | REQ-SunCamMgr-016, REQ-SunCamMgr-017 |
-| testDownloadFailedSendAndProductFull | Download frame refused → DownloadFailed SEND_FAILED; container full → PRODUCT_FULL | REQ-SunCamMgr-017, REQ-SunCamMgr-024 |
-| testDownloadAbortCommanded | DOWNLOAD_ABORT during download → DownloadAborted (ACTIVITY_HI), partial product sent; rejected NO_DOWNLOAD when idle | REQ-SunCamMgr-017, REQ-SunCamMgr-026 |
-| testReplyTimeoutTicks | Exchange fails after exactly REPLY_TIMEOUT_TICKS run ticks; Timeouts channel | REQ-SunCamMgr-018 |
-| testCameraErrorReply | 0xFF reply → CameraError(operation, cmdByte, errorType, count), LastCameraError, CameraErrors | REQ-SunCamMgr-019 |
-| testMalformedAndStrayFrames | Bad length, wrong command byte, late reply, non-OK buffer → FrameDiscarded, DiscardedBytes, resync on 0x40 | REQ-SunCamMgr-020 |
-| testPowerOnBanner | POWER_ON_LINE in one buffer and split across two: NOT_SETUP idle → FrameDiscarded(MALFORMED, 21, head "MVP Came"), DiscardedBytes += 21, nothing else; READY idle → CameraRestarted(NONE), NOT_SETUP; mid-DOWNLOAD → DownloadFailed(slot, n, CAMERA_RESTART), partial product sent, CameraRestarted(DOWNLOAD), NOT_SETUP; mid-set-up → SetupFailed(step, CAMERA_RESTART); the following framed reply still parsed | REQ-SunCamMgr-020, REQ-SunCamMgr-034 |
-| testSplitAndCrPayloadReply | Reply split across buffers and containing 0x0D parsed by length | REQ-SunCamMgr-001, REQ-SunCamMgr-020 |
-| testModeMismatch | Reply mode ≠ commanded mode while READY → ModeMismatch, NOT_SETUP | REQ-SunCamMgr-021 |
-| testReadRegister | READ_REGISTER → RegisterRead, RegisterValue, address echo checked | REQ-SunCamMgr-025 |
-| testModeChangeRepushesExposure | CAMERA_MODE change (SD, ZOOM, HD) pushes Set Mode then Set Exposure + readback | REQ-SunCamMgr-027 |
-| testSendAndAllocationFailure | drvSendOut failure → SendFailed, operation fails; product allocation failure → ProductAllocationFailed | REQ-SunCamMgr-024 |
-| testQueueFullHooks | Overflowing every async input: BUSY response, buffer returned, QueueOverflow per source, QueueOverflows sum | REQ-SunCamMgr-029 |
-| testPeriodicChannelWrite | State and counter channels written on change and again after TLM_PERIOD_TICKS idle run ticks | REQ-SunCamMgr-030 |
-| testExposureRangeCheck | EXPOSURE 1 and 961 → SettingRejected, no frame, READY kept; 2 and 960 pushed; persisted 1 fails set-up at SET_EXPOSURE | REQ-SunCamMgr-031, REQ-SunCamMgr-004 |
-| testRunPortSingleQueuedTick | run invoked N times before dispatch → one runInternal message; hook clears the atomic | REQ-SunCamMgr-029 |
+| testSetupNominal | Five exchanges in order, READY, SetupComplete, channels reflect mode/exposure | REQ-KissCamV2Mgr-001, REQ-KissCamV2Mgr-003, REQ-KissCamV2Mgr-012, REQ-KissCamV2Mgr-022, REQ-KissCamV2Mgr-023 |
+| testSetupFailsEachStep | Timeout or 0xFF at every step, and out-of-range EXPOSURE before Set Exposure → NOT_SETUP, SetupFailed(step, cause) | REQ-KissCamV2Mgr-004, REQ-KissCamV2Mgr-018, REQ-KissCamV2Mgr-019 |
+| testSetupReentrant | SETUP_CAMERA while READY and after a failed set-up repeats the full sequence | REQ-KissCamV2Mgr-005 |
+| testNoFramesBeforeSetup | No UART frame leaves before SETUP_CAMERA; READY-only commands rejected NOT_READY | REQ-KissCamV2Mgr-002, REQ-KissCamV2Mgr-008 |
+| testNoCaptureWhenNotSetup | CAPTURE before set-up, after SLEEP and after CameraRestarted → CommandRejected(CAPTURE, NOT_READY), no frame on drvSendOut, ImagesCaptured unchanged | REQ-KissCamV2Mgr-036, REQ-KissCamV2Mgr-008 |
+| testSleepAndPingNotSetup | SLEEP and PING exchange from NOT_SETUP; SLEEP ends NOT_SETUP on success and failure | REQ-KissCamV2Mgr-006, REQ-KissCamV2Mgr-007 |
+| testBusyRejection | Every command during an operation answers BUSY except DOWNLOAD_ABORT | REQ-KissCamV2Mgr-009 |
+| testParameterPushIdleOnly | Change during an operation deferred to the next idle READY tick; change while NOT_SETUP applied only by SETUP_CAMERA | REQ-KissCamV2Mgr-010 |
+| testParameterPushFailure | Push timeout / error → NOT_SETUP, SettingPushFailed | REQ-KissCamV2Mgr-011 |
+| testExposureReadbackMismatch | Readback ≠ pushed value → NOT_SETUP, ExposureReadback with both values | REQ-KissCamV2Mgr-012, REQ-KissCamV2Mgr-028 |
+| testCaptureReportsExposure | 0-byte ACK → CaptureComplete(slot, testPattern, Exposure channel value, mode), ImagesCaptured +1; an ACK with a 2-byte payload → FrameDiscarded(MALFORMED), ReplyTimeout(CAPTURE), EXECUTION_ERROR, no CaptureComplete | REQ-KissCamV2Mgr-013, REQ-KissCamV2Mgr-033 |
+| testCommandFrameBytes | Every Table 2 command and Table 1 push leaves as the 7-byte §7.4.x frame, byte for byte | REQ-KissCamV2Mgr-001 |
+| testChannelsFromReplies | Each Table 3 channel equals its named reply field (uptime, RXV/RXF, RegisterValue, LastCameraError, counters) | REQ-KissCamV2Mgr-022 |
+| testOutcomeEventPerCommand | Every Table 2 command's OK and rejected outcome has its event with the named arguments | REQ-KissCamV2Mgr-023 |
+| testDownloadFullAndPreview | SD and ZOOM: 480 / 48 ordered line requests of the commanded slot; DownloadStarted and the product header on the first reply (imageMode = its mode byte, exposure = last pushed, 640×480 / 64×48) + one record per line; ProductsSent | REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015 |
+| testDownloadHdFourSlots | CAMERA_MODE HD: DOWNLOAD(SLOT_0, FULL / PREVIEW) → 4 × 480 / 4 × 48 line requests, slots 0, 1, 2, 3 in order, one product with header imageMode = HD, 1280×960 / 128×96, linesExpected 1920 / 192, slot-tagged records; CAPTURE / DOWNLOAD with SLOT_1..3 in HD → CommandRejected(HD_SLOT), no frame | REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015, REQ-KissCamV2Mgr-035 |
+| testDownloadPriority | DOWNLOAD(SLOT_1, PREVIEW, 7 / 1 / 0xFFFFFFFF) → product header priority as commanded; DOWNLOAD(SLOT_1, PREVIEW, 0) → IMAGE_DP_PRIORITY (10) | REQ-KissCamV2Mgr-037 |
+| testDownloadLineRetryAndFail | Line timeout retried LINE_RETRIES times then DownloadFailed LINE_FAILED (WARNING_HI), partial product sent | REQ-KissCamV2Mgr-016, REQ-KissCamV2Mgr-017 |
+| testDownloadFailedSendAndProductFull | Download frame refused → DownloadFailed SEND_FAILED; container full → PRODUCT_FULL | REQ-KissCamV2Mgr-017, REQ-KissCamV2Mgr-024 |
+| testDownloadAbortCommanded | DOWNLOAD_ABORT during download → DownloadAborted (ACTIVITY_HI), partial product sent; rejected NO_DOWNLOAD when idle | REQ-KissCamV2Mgr-017, REQ-KissCamV2Mgr-026 |
+| testReplyTimeoutTicks | Exchange fails after exactly REPLY_TIMEOUT_TICKS run ticks; Timeouts channel | REQ-KissCamV2Mgr-018 |
+| testCameraErrorReply | 0xFF reply → CameraError(operation, cmdByte, errorType, count), LastCameraError, CameraErrors | REQ-KissCamV2Mgr-019 |
+| testMalformedAndStrayFrames | Bad length, wrong command byte, late reply, non-OK buffer → FrameDiscarded, DiscardedBytes, resync on 0x40 | REQ-KissCamV2Mgr-020 |
+| testPowerOnBanner | POWER_ON_LINE in one buffer and split across two: NOT_SETUP idle → FrameDiscarded(MALFORMED, 21, head "MVP Came"), DiscardedBytes += 21, nothing else; READY idle → CameraRestarted(NONE), NOT_SETUP; mid-DOWNLOAD → DownloadFailed(slot, n, CAMERA_RESTART), partial product sent, CameraRestarted(DOWNLOAD), NOT_SETUP; mid-set-up → SetupFailed(step, CAMERA_RESTART); the following framed reply still parsed | REQ-KissCamV2Mgr-020, REQ-KissCamV2Mgr-034 |
+| testSplitAndCrPayloadReply | Reply split across buffers and containing 0x0D parsed by length | REQ-KissCamV2Mgr-001, REQ-KissCamV2Mgr-020 |
+| testModeMismatch | Reply mode ≠ commanded mode while READY → ModeMismatch, NOT_SETUP | REQ-KissCamV2Mgr-021 |
+| testReadRegister | READ_REGISTER → RegisterRead, RegisterValue, address echo checked | REQ-KissCamV2Mgr-025 |
+| testModeChangeRepushesExposure | CAMERA_MODE change (SD, ZOOM, HD) pushes Set Mode then Set Exposure + readback | REQ-KissCamV2Mgr-027 |
+| testSendAndAllocationFailure | drvSendOut failure → SendFailed, operation fails; product allocation failure → ProductAllocationFailed | REQ-KissCamV2Mgr-024 |
+| testQueueFullHooks | Overflowing every async input: BUSY response, buffer returned, QueueOverflow per source, QueueOverflows sum | REQ-KissCamV2Mgr-029 |
+| testPeriodicChannelWrite | State and counter channels written on change and again after TLM_PERIOD_TICKS idle run ticks | REQ-KissCamV2Mgr-030 |
+| testExposureRangeCheck | EXPOSURE 1 and 961 → SettingRejected, no frame, READY kept; 2 and 960 pushed; persisted 1 fails set-up at SET_EXPOSURE | REQ-KissCamV2Mgr-031, REQ-KissCamV2Mgr-004 |
+| testRunPortSingleQueuedTick | run invoked N times before dispatch → one runInternal message; hook clears the atomic | REQ-KissCamV2Mgr-029 |
 | testHealthPingAndDrvConnected | pingIn answered on pingOut; drvConnected ignored | — (interface) |
 
 Component Development Checklist: [checklist.md](checklist.md)
