@@ -346,7 +346,7 @@ Where the camera unit differs from Datasheet Rev 1.3; the component follows the 
 
 Durations observed on the bench unit (dispatch to completion, `run` at 10 Hz), for sequence timing:
 
-| Command | Duration |
+| Operation | Duration |
 |---|---|
 | `PING`, `READ_REGISTER`, `WRITE_REGISTER` | about 6 ms |
 | `SET_MODE` | about 0.36 s |
