@@ -339,7 +339,21 @@ Where the camera unit differs from Datasheet Rev 1.3; the component follows the 
 | Parameter validation | error types 2 and 3 (§7.4.9) | out-of-range slot, line, exposure and address are answered with normal frames; a read past an image runs into the next slot | the exposure range check is the component's (REQ-031); register addresses and values are not checked |
 | Power-on line | undocumented | 21 unframed bytes "MVP Camera V2 RS422\r\n" at power-on, camera then in Sleep | discarded (REQ-020); expected mode Sleep; `CameraRestarted` during an operation, `CameraPoweredOn` when idle (REQ-034) |
 | Memory Status `S` | listed (§7.3), "not implemented" (§7.4.3) | answers error type 1 | not commanded; the operator tracks captures and gives `DOWNLOAD` the capture mode |
+| Set Mode to the current mode | resets the image sensor registers (§6.2, on a mode transition) | also resets them: a register written with `WRITE_REGISTER` reads its default after a Set Mode to the same mode | `CAPTURE` sends no Set Mode when the expected mode is the requested one; `RegisterWritesLost` on any acknowledged Set Mode after a write |
+| Register access in Sleep | not stated; the sensor is held in reset (§6.2) | Read Register is acknowledged and returns a meaningless value; the sensor Ping answers error type 3 | not refused (REQ-043): the operator sets a mode before `READ_REGISTER` or `WRITE_REGISTER` |
+| Capture after Sleep | not stated | the first Capture after Set Mode out of Sleep returns a valid image with no delay or Ping in between | `CAPTURE` sends Set Mode, Set Exposure and Capture back to back |
 | Set Mode error reply | mode byte = current mode (§7.2) | not yet observed | either the previous or the requested mode is accepted (§3.3) |
+
+Durations observed on the bench unit (dispatch to completion, `run` at 10 Hz), for sequence timing:
+
+| Command | Duration |
+|---|---|
+| `PING`, `READ_REGISTER`, `WRITE_REGISTER` | about 6 ms |
+| `SET_MODE` | about 0.36 s |
+| `CAPTURE` in the current mode | 0.2 to 0.45 s |
+| `CAPTURE` with a mode change | 0.65 to 0.8 s |
+| `DOWNLOAD` FULL, SD or Zoom | 29 to 30 s (about 16 lines per second); HD is four times that |
+| `DOWNLOAD_ABORT` | within one line, under 20 ms |
 
 ### 7.2. Out of scope
 
