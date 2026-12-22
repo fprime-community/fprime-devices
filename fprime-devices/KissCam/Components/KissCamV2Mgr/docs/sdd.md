@@ -46,8 +46,8 @@ which is the camera-restart signal (REQ-034). Memory Status is not implemented b
 | REQ-KissCamV2Mgr-037 | `DOWNLOAD` shall set the `Image` product priority to its `priority` argument, or `IMAGE_DP_PRIORITY` when zero. | Unit Test |
 | REQ-KissCamV2Mgr-038 | `SET_MODE` shall command the given camera mode, Sleep included. | Unit Test |
 | REQ-KissCamV2Mgr-039 | `WRITE_REGISTER` shall write the given value to the given register and report it by event and telemetry. | Unit Test |
-| REQ-KissCamV2Mgr-040 | A Set Mode acknowledged or a mode mismatch after an acknowledged register write shall raise a WARNING_LO event. | Unit Test |
-| REQ-KissCamV2Mgr-041 | The exposure of each acknowledged Capture shall be recorded per slot and written in the image header, EXPOSURE_UNKNOWN when none or when a Capture sent was not answered. | Unit Test |
+| REQ-KissCamV2Mgr-040 | A Set Mode acknowledged or of unknown outcome, or a mode mismatch, after an acknowledged register write shall raise a WARNING_LO event. | Unit Test |
+| REQ-KissCamV2Mgr-041 | The exposure of each acknowledged Capture shall be recorded per slot and written in the image header, EXPOSURE_UNKNOWN when none or when a Capture sent was not answered by an acknowledgement or an error reply. | Unit Test |
 | REQ-KissCamV2Mgr-042 | `DOWNLOAD` shall take the slots, dimensions and header mode of the image from its `mode` argument. | Unit Test |
 | REQ-KissCamV2Mgr-043 | No Table 2 command shall be rejected because of the camera's mode. | Unit Test |
 
@@ -83,8 +83,8 @@ Hooks are used to report BUSY to the command dispatcher on queue overflow.
 |---|---|---|
 | `CurrentOperation` (channel) | NONE or one Table 2 command | the single operation in progress; a Table 2 command is admitted only when NONE |
 | expected mode | unknown, SLEEP, SD, ZOOM, HD | the mode the component believes the camera is in, see below |
-| registers written | flag | a Write Register was acknowledged since the last acknowledged Set Mode or power-on line; only drives `RegisterWritesLost` |
-| slot exposure | U16 × 4 | exposure of the last acknowledged Capture of each slot (all four for an HD capture), EXPOSURE_UNKNOWN at start and after a Capture frame that got no reply or a reply in another mode (the camera may hold a new image); kept across a camera restart, lost at a software restart |
+| registers written | flag | a Write Register was acknowledged since the last Set Mode (acknowledged or of unknown outcome), mode mismatch or power-on line; only drives `RegisterWritesLost` |
+| slot exposure | U16 × 4 | exposure of the last acknowledged Capture of each slot (all four for an HD capture), EXPOSURE_UNKNOWN at start and after a Capture frame that got no reply or an acknowledgement in another mode (the camera may hold a new image); kept across a camera restart, lost at a software restart |
 | pending exchange | command byte, echoed parameters, ticks waiting | the one frame awaiting a reply; REPLY_TIMEOUT_TICKS bounds the wait |
 | download bookkeeping | slot, image mode, resolution, lines per slot, lines received, attempt, abort requested, `DpContainer` | the `DOWNLOAD` in progress, see §4 |
 | counters | Table 3 component counters | written on change and every TLM_PERIOD_TICKS ticks |
@@ -104,7 +104,8 @@ It is used for three things: `CAPTURE` sends Set Mode only when it differs from 
 (REQ-013), so that registers written beforehand survive a capture in the same mode; the mode byte of every reply,
 error replies included, is checked against it (REQ-021); and it is what a mode change is measured against for
 `RegisterWritesLost` (REQ-040). An error reply to Set Mode may report the mode the camera stayed in (no mismatch) or the
-requested one (the camera's mode is then unknown); any other mode is a mismatch.
+requested one (the camera's mode is then unknown); any other mode is a mismatch. A Set Mode whose outcome is unknown
+(timed out, or refused reporting the requested mode) may have reset the registers: `RegisterWritesLost` is emitted then.
 
 ### 3.4. Configuration and Setup
 
@@ -257,7 +258,7 @@ Table 3 — Telemetry
 |---|---|---|
 | ModeSet(mode) | ACTIVITY_HI | Set Mode acknowledged, from `SET_MODE` or from a `CAPTURE` that had to change the mode |
 | RegisterWritten(address, value) | ACTIVITY_HI | Write Register acknowledged |
-| RegisterWritesLost(mode) | WARNING_LO | Set Mode acknowledged, or a `ModeMismatch`, after an acknowledged register write: the registers were reset |
+| RegisterWritesLost(mode) | WARNING_LO | after an acknowledged register write: Set Mode acknowledged or a `ModeMismatch` (the registers were reset), or a Set Mode timed out or refused reporting the requested mode (they may have been) |
 | ExposureRejected(value, min, max) | WARNING_LO | `CAPTURE` exposure outside EXPOSURE_MIN..MAX refused before any frame |
 | CameraPoweredOn | ACTIVITY_HI | the POWER_ON_LINE arrived with no operation in progress; expected mode Sleep |
 | PingReply(pingType, validCmds, invalidCmds, uptime) | ACTIVITY_LO | Ping acknowledged |
@@ -420,7 +421,7 @@ _Generated by `fth render-sdd-tests` from the plan — do not edit by hand; the 
 | testOutcomeEventPerCommand | Every Table 2 command's OK and rejected outcome has its event with the named arguments | REQ-KissCamV2Mgr-023 |
 | testDownloadFullAndPreview | 480 / 48 ordered line requests of the commanded slot; DownloadStarted and the product header on the first reply (imageMode = the mode argument, also when the camera is in another mode; exposure = the slot's record or EXPOSURE_UNKNOWN; 640×480 / 64×48) + one record per line; ProductsSent | REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015, REQ-KissCamV2Mgr-042 |
 | testDownloadHdFourSlots | DOWNLOAD(SLOT_0, HD, FULL / PREVIEW) with the camera in SD → 4 × 480 / 4 × 48 line requests, slots 0, 1, 2, 3 in order, one product with header imageMode = HD, 1280×960 / 128×96, linesExpected 1920 / 192, slot-tagged records; CAPTURE / DOWNLOAD with mode HD and SLOT_1..3 → CommandRejected(HD_SLOT), no frame; DOWNLOAD(SLOT_2, SD) of the HD image → that quadrant | REQ-KissCamV2Mgr-014, REQ-KissCamV2Mgr-015, REQ-KissCamV2Mgr-035, REQ-KissCamV2Mgr-042 |
-| testSlotExposureRecord | Header exposure per slot = its last acknowledged Capture; EXPOSURE_UNKNOWN when none; a refused capture or one that failed before the Capture frame records nothing; a Capture frame with no reply or a reply in another mode records EXPOSURE_UNKNOWN; kept across a mode change and the power-on line; an HD capture records the four slots | REQ-KissCamV2Mgr-041 |
+| testSlotExposureRecord | Header exposure per slot = its last acknowledged Capture; EXPOSURE_UNKNOWN when none; a capture refused by an error reply (in another mode too) or one that failed before the Capture frame records nothing; a Capture frame with no reply or an acknowledgement in another mode records EXPOSURE_UNKNOWN; kept across a mode change and the power-on line; an HD capture records the four slots | REQ-KissCamV2Mgr-041 |
 | testDownloadPriority | DOWNLOAD(SLOT_1, SD, PREVIEW, 7 / 1 / 0xFFFFFFFF) → product header priority as commanded; priority 0 → IMAGE_DP_PRIORITY (10) | REQ-KissCamV2Mgr-037 |
 | testDownloadLineRetryAndFail | Line timeout retried LINE_RETRIES times then DownloadFailed LINE_FAILED (WARNING_HI), partial product sent | REQ-KissCamV2Mgr-016, REQ-KissCamV2Mgr-017 |
 | testDownloadFailedSendAndProductFull | Download frame refused → DownloadFailed SEND_FAILED; container full → PRODUCT_FULL | REQ-KissCamV2Mgr-017, REQ-KissCamV2Mgr-024 |
@@ -432,7 +433,7 @@ _Generated by `fth render-sdd-tests` from the plan — do not edit by hand; the 
 | testSplitAndCrPayloadReply | Reply split across buffers and containing 0x0D parsed by length | REQ-KissCamV2Mgr-001, REQ-KissCamV2Mgr-020 |
 | testModeMismatch | First reply sets the expected mode unchecked; then a reply in another mode, acknowledgement or error, → ModeMismatch, the operation fails, the reported mode becomes expected; a download ends without a line retry; a refused Set Mode reporting the previous or the requested mode is no mismatch | REQ-KissCamV2Mgr-021 |
 | testReadRegister | READ_REGISTER → RegisterRead, RegisterValue, address echo checked | REQ-KissCamV2Mgr-025 |
-| testWriteRegister | WRITE_REGISTER → frame with address and value, RegisterWritten event and channel, Exposure channel untouched; CAPTURE in the same mode: no Set Mode, no warning; CAPTURE in another mode or SET_MODE → RegisterWritesLost once; at a ModeMismatch too; none after a failed write or the power-on line | REQ-KissCamV2Mgr-025, REQ-KissCamV2Mgr-039, REQ-KissCamV2Mgr-040 |
+| testWriteRegister | WRITE_REGISTER → frame with address and value, RegisterWritten event and channel, Exposure channel untouched; CAPTURE in the same mode: no Set Mode, no warning; CAPTURE in another mode or SET_MODE → RegisterWritesLost once; at a ModeMismatch too, and at a Set Mode that timed out or was refused reporting the requested mode (not again afterwards); none after a failed write or the power-on line | REQ-KissCamV2Mgr-025, REQ-KissCamV2Mgr-039, REQ-KissCamV2Mgr-040 |
 | testSendAndAllocationFailure | drvSendOut failure on the first frame of every command and on a later frame of a CAPTURE → SendFailed, operation fails; product allocation failure → ProductAllocationFailed | REQ-KissCamV2Mgr-024 |
 | testQueueFullHooks | Overflowing every async input: BUSY response, buffer returned, QueueOverflow per source, QueueOverflows sum | REQ-KissCamV2Mgr-029 |
 | testPeriodicChannelWrite | State and counter channels written on change and again after TLM_PERIOD_TICKS idle run ticks | REQ-KissCamV2Mgr-030 |

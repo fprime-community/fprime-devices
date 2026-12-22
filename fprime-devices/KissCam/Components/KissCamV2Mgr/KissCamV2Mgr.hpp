@@ -181,8 +181,8 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     bool sendFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4);
 
     //! Reply timeout, 0xFF reply, mode mismatch, send failure, or the camera power-on line of the
-    //! exchange in progress
-    void exchangeFailed(FailCause cause);
+    //! exchange in progress; refused: an error reply answered the frame, so the camera did not execute it
+    void exchangeFailed(FailCause cause, bool refused);
 
     //! Append received bytes to the assembler and process every complete reply
     void assemble(const U8* bytes, FwSizeType size);
@@ -207,7 +207,11 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
 
     //! Compare a reply's mode with the expected mode, which then takes the reported value; true (ModeMismatch
     //! emitted) when the expected mode was known and differs
-    bool modeMismatch(Mode::T reported);
+    bool checkReplyMode(Mode::T reported);
+
+    //! Emit RegisterWritesLost(mode) and clear the flag when a register write was acknowledged since the last
+    //! Set Mode: called when the camera's registers were reset or may have been
+    void registerWritesLost(Mode::T mode);
 
     //! Decode the validated reply to command `cmd` for the operation in progress
     void handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 length);
@@ -225,9 +229,9 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     //! HD images are named by SLOT_0 only (REQ-035). Call right after a successful acceptCommand: on refusal it
     //! answers CommandRejected(HD_SLOT) + EXECUTION_ERROR, undoes the admission and returns false
     bool slotAllowed(Operation::T operation, CaptureMode::T mode, Slot::T slot);
-    //! Write the ImageHeader record on the first line reply and announce the download
     //! Record the exposure of the slot(s) of the CAPTURE in progress (the four slots in HD)
     void recordSlotExposure(U16 exposure);
+    //! Write the ImageHeader record on the first line reply and announce the download
     void writeImageHeader();
     //! The camera's power-on line completed in the stray bytes: discard it; the camera restarted in Sleep (REQ-034)
     void powerOnLineReceived();

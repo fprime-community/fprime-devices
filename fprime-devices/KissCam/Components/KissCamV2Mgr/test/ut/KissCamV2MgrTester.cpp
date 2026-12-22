@@ -929,6 +929,11 @@ void KissCamV2MgrTester::testSlotExposureRecord() {
     this->ack(CMD_SET_EXPOSURE);
     this->ack(CMD_CAPTURE, MODE_ZOOM);
     ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    // a Capture refused by an error reply stored no image, also when that reply reports another mode
+    this->sendCapture(Slot::SLOT_1, MODE_ZOOM, 300, TestPattern::OFF, 4);
+    this->ack(CMD_SET_EXPOSURE, MODE_ZOOM);
+    this->errorReply(CMD_CAPTURE, 0x04, 1, MODE_SD);
+    ASSERT_EVENTS_ModeMismatch_SIZE(2);
     // the record survives a mode change and a camera restart (the images stay in the camera)
     this->setMode(MODE_ZOOM);
     this->powerOnLine();
@@ -1646,6 +1651,40 @@ void KissCamV2MgrTester::testWriteRegister() {
     this->ack(CMD_CAPTURE, MODE_ZOOM);
     ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
     this->setMode(MODE_HD);
+
+    // a Set Mode whose outcome is unknown may have reset the registers: reported lost then, not again later
+    this->sendCmd_WRITE_REGISTER(0, 13, 0x3040, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER, MODE_HD);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 14, Mode::SD);
+    this->dispatch();
+    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
+    ASSERT_EVENTS_ReplyTimeout(0, Operation::SET_MODE, CMD_SET_MODE);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::SD);
+    this->sendCmd_PING(0, 15, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SD);  // the mode is learned again: no mismatch
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 16);
+    ASSERT_EQ(this->m_lastFrame[1], CMD_SET_EXPOSURE);
+    this->ack(CMD_SET_EXPOSURE);
+    this->ack(CMD_CAPTURE);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    this->sendCmd_WRITE_REGISTER(0, 17, 0x3040, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 18, Mode::HD);
+    this->dispatch();
+    this->errorReply(CMD_SET_MODE, 0x03, 1, MODE_HD);  // refused, reporting the requested mode
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::HD);
+    this->sendCmd_SET_MODE(0, 19, Mode::HD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_HD);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
 
     // the camera's power-on line resets the registers itself: the later mode change loses nothing
     this->sendCmd_WRITE_REGISTER(0, 8, 0x3040, 1);

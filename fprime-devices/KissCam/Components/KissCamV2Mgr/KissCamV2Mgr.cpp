@@ -322,7 +322,7 @@ void KissCamV2Mgr::runInternal_internalInterfaceHandler() {
             this->log_WARNING_HI_ReplyTimeout(this->m_operation, this->m_pendingCmd);
             this->m_timeouts++;
             this->tlmWrite_Timeouts(this->m_timeouts);
-            this->exchangeFailed(FailCause::TIMEOUT);
+            this->exchangeFailed(FailCause::TIMEOUT, false);
         }
     }
 
@@ -464,13 +464,16 @@ bool KissCamV2Mgr::sendFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4) {
     return true;
 }
 
-void KissCamV2Mgr::exchangeFailed(FailCause cause) {
+void KissCamV2Mgr::exchangeFailed(FailCause cause, bool refused) {
     if ((this->m_pendingCmd == CMD_SET_MODE) && (cause == FailCause::TIMEOUT)) {
         // the camera may or may not have changed mode: the next reply sets the expected mode
         this->m_modeKnown = false;
+        // its registers may have been reset: reported as lost
+        this->registerWritesLost(static_cast<Mode::T>(this->m_pendingParams[0]));
     }
-    if ((this->m_pendingCmd == CMD_CAPTURE) && (cause != FailCause::CAMERA_ERROR)) {
-        // the Capture frame left and was not refused: the camera may hold a new image at an unconfirmed exposure
+    if ((this->m_pendingCmd == CMD_CAPTURE) && (!refused)) {
+        // the Capture frame left and no error reply refused it: the camera may hold a new image at an unconfirmed
+        // exposure
         this->recordSlotExposure(static_cast<U16>(EXPOSURE_UNKNOWN));
     }
     this->m_pendingCmd = 0;
@@ -609,7 +612,7 @@ void KissCamV2Mgr::powerOnLineReceived() {
     this->tlmWrite_CameraMode(Mode::SLEEP);
     if (this->m_operation != Operation::NONE) {
         this->log_WARNING_HI_CameraRestarted(this->m_operation);
-        this->exchangeFailed(FailCause::CAMERA_RESTART);
+        this->exchangeFailed(FailCause::CAMERA_RESTART, false);
     } else {
         this->log_ACTIVITY_HI_CameraPoweredOn();
     }
@@ -676,10 +679,15 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
         if ((cmd == CMD_SET_MODE) && (modeByte == this->m_pendingParams[0])) {
             // a refused Set Mode may report the requested mode: which mode the camera is in is not known
             this->m_modeKnown = false;
-        } else if (this->modeMismatch(reported)) {
-            cause = FailCause::MODE_MISMATCH;
+            // its registers may have been reset: reported as lost
+            this->registerWritesLost(reported);
+        } else {
+            const bool mismatch = this->checkReplyMode(reported);
+            if (mismatch) {
+                cause = FailCause::MODE_MISMATCH;
+            }
         }
-        this->exchangeFailed(cause);
+        this->exchangeFailed(cause, true);
         return;
     }
     if (ack != cmd) {
@@ -717,8 +725,9 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
         this->m_expectedMode = static_cast<Mode::T>(this->m_pendingParams[0]);
         this->m_modeKnown = true;
     }
-    if (this->modeMismatch(reported)) {
-        this->exchangeFailed(FailCause::MODE_MISMATCH);
+    const bool mismatch = this->checkReplyMode(reported);
+    if (mismatch) {
+        this->exchangeFailed(FailCause::MODE_MISMATCH, false);
         return;
     }
     this->m_exchanges++;
@@ -727,15 +736,19 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
     this->handleReply(cmd, reported, payload, length);
 }
 
-bool KissCamV2Mgr::modeMismatch(Mode::T reported) {
+void KissCamV2Mgr::registerWritesLost(Mode::T mode) {
+    if (this->m_registersWritten) {
+        this->m_registersWritten = false;
+        this->log_WARNING_LO_RegisterWritesLost(mode);
+    }
+}
+
+bool KissCamV2Mgr::checkReplyMode(Mode::T reported) {
     const bool mismatch = this->m_modeKnown && (reported != this->m_expectedMode);
     if (mismatch) {
         this->log_WARNING_HI_ModeMismatch(this->m_expectedMode, reported);
-        if (this->m_registersWritten) {
-            // the camera changed mode or restarted on its own: its registers were reset
-            this->m_registersWritten = false;
-            this->log_WARNING_LO_RegisterWritesLost(reported);
-        }
+        // the camera changed mode or restarted on its own: its registers were reset
+        this->registerWritesLost(reported);
     }
     this->m_expectedMode = reported;
     this->m_modeKnown = true;
@@ -758,10 +771,7 @@ void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 
             break;
         }
         case CMD_SET_MODE:
-            if (this->m_registersWritten) {
-                this->m_registersWritten = false;
-                this->log_WARNING_LO_RegisterWritesLost(reported);
-            }
+            this->registerWritesLost(reported);
             this->log_ACTIVITY_HI_ModeSet(reported);
             if (this->m_operation == Operation::CAPTURE) {
                 this->startExchange(CMD_SET_EXPOSURE, highByte(this->m_exposureSent), lowByte(this->m_exposureSent), 0,
@@ -829,7 +839,7 @@ void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 
 
 void KissCamV2Mgr::startExchange(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4) {
     if (!this->sendFrame(cmd, p1, p2, p3, p4)) {
-        this->exchangeFailed(FailCause::SEND_FAILED);
+        this->exchangeFailed(FailCause::SEND_FAILED, false);
     }
 }
 

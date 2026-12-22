@@ -189,9 +189,10 @@ module KissCam {
         event RegisterWritten(address: U16, value: U16) severity activity high \
             format "Register 0x{x} written: {}"
 
-        @ Set Mode acknowledged after a register write: the image sensor registers were reset (datasheet 6.2)
+        @ After a register write: Set Mode acknowledged or a mode mismatch (the image sensor registers were reset,
+        @ datasheet 6.2), or a Set Mode of unknown outcome (they may have been). mode: the mode reported or commanded
         event RegisterWritesLost(mode: Mode) severity warning low \
-            format "Camera mode set to {}: earlier register writes are lost"
+            format "Camera mode {}: earlier register writes are lost"
 
         @ A CAPTURE exposure outside EXPOSURE_MIN..EXPOSURE_MAX was refused before any camera frame
         event ExposureRejected(value: U16, min: U16, max: U16) severity warning low \
