@@ -5,6 +5,8 @@ module KissCam {
     @ Pixel bytes per Download line reply (SDD Table 4)
     constant FULL_PIXELS = 640
     constant PREVIEW_PIXELS = 64
+    @ ImageHeader exposure of a slot with no capture recorded (outside the valid 2..960)
+    constant EXPOSURE_UNKNOWN = 0xFFFF
 
     @ Camera mode as the camera reports it in every reply (datasheet §6.2, §7.2)
     enum Mode : U8 {
@@ -13,7 +15,7 @@ module KissCam {
         ZOOM = 2 @< Centre 640 x 480 of the sensor (preview 64 x 48), one of four slots
         HD = 3 @< High definition, 1280 x 960 (preview 128 x 96) across slots 0..3 as quadrants
     }
-    @ Capture modes the CAMERA_MODE parameter may select (Sleep is commanded with SLEEP)
+    @ Modes an image can be captured in (the CAPTURE and DOWNLOAD mode argument)
     enum CaptureMode : U8 {
         SD = 1
         ZOOM = 2
@@ -41,12 +43,6 @@ module KissCam {
         SLOT_2 = 2
         SLOT_3 = 3
     }
-    @ Component set-up state (SDD Table 3)
-    enum SetupState : U8 {
-        NOT_SETUP = 0 @< Settings not applied; only SETUP_CAMERA, SLEEP, PING accepted
-        SETTING_UP = 1 @< SETUP_CAMERA exchanges in progress
-        READY = 2 @< Settings applied; all commands accepted
-    }
     @ Camera error type (datasheet §7.4.9)
     enum ErrorType : U8 {
         UNKNOWN = 0
@@ -55,21 +51,11 @@ module KissCam {
         WRONG_MODE = 3
         SENSOR_PROBLEM = 4
     }
-    @ Why an exchange, set-up step or parameter push failed
-    enum FailCause : U8 {
-        CAMERA_ERROR = 0 @< Error reply (CameraError event carries the detail)
-        TIMEOUT = 1 @< No reply within REPLY_TIMEOUT_TICKS
-        SEND_FAILED = 2 @< The UART driver refused the command frame
-        MODE_MISMATCH = 3 @< Reply mode differs from the commanded mode
-        OUT_OF_RANGE = 4 @< A persisted parameter is outside its Table 1 range; nothing was sent
-        CAMERA_RESTART = 5 @< The camera's power-on line arrived while the exchange was pending (REQ-034)
-    }
     @ Why a ground command was rejected
     enum RejectCause : U8 {
-        NOT_READY = 0 @< Command needs READY (SDD Table 2)
-        BUSY = 1 @< An operation is in progress
-        NO_DOWNLOAD = 2 @< DOWNLOAD_ABORT with no download in progress
-        HD_SLOT = 3 @< CAPTURE or DOWNLOAD with a slot other than SLOT_0 while CAMERA_MODE is HD (REQ-035)
+        BUSY = 0 @< An operation is in progress
+        NO_DOWNLOAD = 1 @< DOWNLOAD_ABORT with no download in progress
+        HD_SLOT = 2 @< CAPTURE or DOWNLOAD with mode HD and a slot other than SLOT_0 (REQ-035)
     }
     @ Why received bytes were discarded
     enum DiscardCause : U8 {
@@ -84,29 +70,16 @@ module KissCam {
         PRODUCT_FULL = 2 @< The data-product container could not hold the next record
         CAMERA_RESTART = 3 @< The camera's power-on line arrived during the download (REQ-034)
     }
-    @ Persisted camera settings (SDD Table 1)
-    enum Setting : U8 {
-        CAMERA_MODE = 0
-        EXPOSURE = 1
-    }
-    @ SETUP_CAMERA exchanges, in order (SDD Table 2)
-    enum SetupStep : U8 {
-        PING_MCU = 0
-        SET_MODE = 1
-        SET_EXPOSURE = 2
-        PING_SENSOR = 3
-    }
-    @ Ground commands and the parameter push, for rejection and outcome events
+    @ Ground commands, for rejection and outcome events
     enum Operation : U8 {
-        SETUP_CAMERA = 0
-        SLEEP = 1
-        PING = 2
-        CAPTURE = 3
-        DOWNLOAD = 4
-        DOWNLOAD_ABORT = 5
-        READ_REGISTER = 6
-        PARAMETER_PUSH = 7
-        NONE = 8 @< No operation in progress (CurrentOperation channel only)
+        PING = 0
+        CAPTURE = 1
+        DOWNLOAD = 2
+        DOWNLOAD_ABORT = 3
+        READ_REGISTER = 4
+        NONE = 5 @< No operation in progress (CurrentOperation channel only)
+        SET_MODE = 6
+        WRITE_REGISTER = 7
     }
     @ Queue inputs that can overflow (SDD REQ-029)
     enum QueueInput : U8 {
@@ -124,7 +97,7 @@ module KissCam {
         errorType: ErrorType
         count: U8 @< Invalid commands since camera boot (rolls over at 256)
     }
-    @ A Read Register reply (datasheet §7.4.7)
+    @ A Read Register reply (datasheet §7.4.7) or an acknowledged Write Register (§7.4.8)
     struct RegisterValue {
         address: U16
         value: U16
@@ -132,11 +105,11 @@ module KissCam {
     @ First record of every Image data product (SDD Table 4)
     struct ImageHeader {
         slot: Slot @< Slot commanded (SLOT_0 for an HD image, which spans slots 0..3)
-        imageMode: Mode @< Mode byte of the first Download reply (a later reply whose mode byte differs is a ModeMismatch, REQ-021)
+        imageMode: Mode @< The DOWNLOAD mode argument: the mode the operator states the image was captured in
         resolution: Resolution
         width: U16 @< Image width in pixels: 640 (FULL) / 64 (PREVIEW); HD 1280 / 128
         height: U16 @< Image height in lines: 480 (FULL) / 48 (PREVIEW); HD 960 / 96
-        exposure: U16 @< The last exposure the camera acknowledged, at download time (the camera reports none)
+        exposure: U16 @< Exposure recorded when the slot was captured; EXPOSURE_UNKNOWN when it was not captured since the software started
         linesExpected: U16 @< ImageLine records in a complete product: 480 (FULL) / 48 (PREVIEW); HD 1920 / 192
     }
 }

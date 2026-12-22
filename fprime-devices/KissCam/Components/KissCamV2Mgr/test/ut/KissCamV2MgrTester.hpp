@@ -36,6 +36,7 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
     static const U8 CMD_CAPTURE = 0x43;
     static const U8 CMD_DOWNLOAD = 0x44;
     static const U8 CMD_READ_REGISTER = 0x52;
+    static const U8 CMD_WRITE_REGISTER = 0x57;
     static const U8 CMD_ERROR = 0xFF;
     static const U8 FRAME_SIZE = 7;
     static const FwSizeType MAX_REPLY = 648;
@@ -47,8 +48,9 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
     static const U8 MODE_ZOOM = 2;
     static const U8 MODE_HD = 3;
 
-    // Default parameter values
+    // Exposure used by the tests, and the ImageHeader value of a slot with no capture recorded
     static const U16 DEFAULT_EXPOSURE = 672;
+    static const U16 UNKNOWN_EXPOSURE = 0xFFFF;
 
   public:
     // ----------------------------------------------------------------------
@@ -66,21 +68,20 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
     // Tests (one per row of the SDD unit-test list)
     // ----------------------------------------------------------------------
 
-    void testSetupNominal();
-    void testSetupFailsEachStep();
-    void testSetupReentrant();
-    void testNoFramesBeforeSetup();
-    void testNoCaptureWhenNotSetup();
-    void testSleepAndPingNotSetup();
+    void testSetMode();
+    void testNoFramesUntilCommanded();
+    void testCommandsInAnyMode();
     void testBusyRejection();
-    void testParameterPushIdleOnly();
-    void testParameterPushFailure();
-    void testCaptureReportsExposure();
+    void testCaptureSequence();
+    void testCaptureFailsEachStep();
+    void testNoCaptureInSleep();
+    void testExposureRangeCheck();
     void testCommandFrameBytes();
     void testChannelsFromReplies();
     void testOutcomeEventPerCommand();
     void testDownloadFullAndPreview();
     void testDownloadHdFourSlots();
+    void testSlotExposureRecord();
     void testDownloadPriority();
     void testDownloadLineRetryAndFail();
     void testDownloadFailedSendAndProductFull();
@@ -92,11 +93,10 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
     void testSplitAndCrPayloadReply();
     void testModeMismatch();
     void testReadRegister();
-    void testModeChangeRepushesExposure();
+    void testWriteRegister();
     void testSendAndAllocationFailure();
     void testQueueFullHooks();
     void testPeriodicChannelWrite();
-    void testExposureRangeCheck();
     void testRunPortSingleQueuedTick();
     void testHealthPingAndDrvConnected();
 
@@ -158,28 +158,22 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
     //! Assert the last frame sent, byte for byte, and the number of frames sent so far
     void assertFrame(U8 cmd, U8 p1, U8 p2, U8 p3, U8 p4, U32 expectedCount);
 
-    //! Drive the four nominal set-up exchanges after SETUP_CAMERA; leaves the component READY
-    void setupNominal(U8 modeByte = MODE_SD, U16 exposure = DEFAULT_EXPOSURE);
-
-    //! Send SETUP_CAMERA and dispatch it
-    void sendSetup(U32 cmdSeq = 0);
+    //! SET_MODE acknowledged in the commanded mode; clears the histories
+    void setMode(U8 modeByte = MODE_SD);
+    //! Send CAPTURE and dispatch it
+    void sendCapture(Slot slot, U8 modeByte, U16 exposure, TestPattern testPattern, U32 cmdSeq);
+    //! A complete CAPTURE (test pattern off): Set Mode when expected, Set Exposure, Capture; clears the histories
+    void captureNominal(Slot slot, U8 modeByte, U16 exposure, bool expectSetMode);
     //! Fill the queue with health pings, overflow every input once, drain, tick (four QueueOverflow events)
     void overflowCycle();
     //! Data size of an Image container: one header record and one line record (slot, line, pixels) per line
     static FwSizeType imageDataSize(FwSizeType lines, FwSizeType pixels);
-    //! Clear the histories, remembering the last SetupState written (the channel is written on change)
-    void clearHistory();
-    //! Assert the component's set-up state: the last SetupState written, or the one before the last clear
-    void assertSetupState(SetupState::T expected);
-    //! Set a parameter through its PRM_SET command; the parameter command response is dropped from the history
-    void setExposure(U16 value);
-    void setCameraMode(CaptureMode::T mode);
 
     //! Parse the last sent product: header record then line records; returns the number of line records
     U32 checkProduct(const KissCam::ImageHeader& expectedHeader, U16 pixels, U32 expectedLines, U8 firstSlot);
 
     //! Send DOWNLOAD and dispatch it; asserts the first line request (slot, resolution, line 0) left
-    void startDownload(Slot slot, Resolution resolution, U32 cmdSeq = 0, FwDpPriorityType priority = 0);
+    void startDownload(Slot slot, U8 modeByte, Resolution resolution, U32 cmdSeq = 0, FwDpPriorityType priority = 0);
 
     //! Download SLOT_1 PREVIEW at the commanded priority; asserts the sent product carries the expected one
     void downloadPreviewAtPriority(FwDpPriorityType priority, FwDpPriorityType expected, U32 cmdSeq);
@@ -200,7 +194,6 @@ class KissCamV2MgrTester final : public KissCamV2MgrGTestBase {
 
     //! Number of frames sent
     U32 m_frameCount;
-    SetupState::T m_setupStateAtClear;
 
     //! Status returned to drvSendOut
     Drv::ByteStreamStatus m_sendStatus;

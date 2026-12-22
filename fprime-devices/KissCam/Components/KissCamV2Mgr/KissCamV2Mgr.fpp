@@ -1,7 +1,7 @@
 module KissCam {
 
     @ Manager of an MVP Aerospace KissCAM V2 camera over a UART byte-stream driver.
-    @ One camera operation at a time; settings (parameters) applied by SETUP_CAMERA; images as data products.
+    @ One camera operation at a time; mode and exposure are command arguments; images as data products.
     active component KissCamV2Mgr {
 
         # ----------------------------------------------------------------------
@@ -29,8 +29,8 @@ module KissCam {
         @ was clear, invokes runInternal — at most one run message is ever on the queue
         sync input port run: Svc.Sched
 
-        @ The tick work on the component thread: reply timeouts (KissCamConfig.REPLY_TIMEOUT_TICKS), deferred
-        @ parameter push, periodic channels. The handler clears the atomic; the queue-full hook clears it too
+        @ The tick work on the component thread: reply timeouts (KissCamConfig.REPLY_TIMEOUT_TICKS),
+        @ periodic channels. The handler clears the atomic; the queue-full hook clears it too
         @ and counts the drop (QueueInput.RUN_TICK)
         internal port runInternal hook
 
@@ -53,8 +53,6 @@ module KissCam {
         text event port textEventOut
         telemetry port tlmOut
         time get port timeGetOut
-        param get port prmGetOut
-        param set port prmSetOut
 
         # ----------------------------------------------------------------------
         # Data products (SDD Table 4)
@@ -71,85 +69,53 @@ module KissCam {
         product container Image id 0 default priority KissCamConfig.IMAGE_DP_PRIORITY
 
         # ----------------------------------------------------------------------
-        # Parameters (SDD Table 1) — pushed by SETUP_CAMERA and, while READY, on change
-        # ----------------------------------------------------------------------
-
-        @ Capture mode pushed with Set Mode: SD / ZOOM store one 640x480 slot, HD stores 1280x960 across slots 0..3
-        param CAMERA_MODE: CaptureMode default CaptureMode.SD
-
-        @ Exposure pushed with Set Exposure, in steps of 89.5 us, 2..960 (camera default 672)
-        param EXPOSURE: U16 default 672
-
-        # ----------------------------------------------------------------------
         # Commands (SDD Table 2). Queue-full hooks run in the dispatcher's thread and only answer
         # the command BUSY and count the drop; the component thread reports QueueOverflow on its next tick.
         # ----------------------------------------------------------------------
 
-        @ Ping MCU, Set Mode (CAMERA_MODE), Set Exposure (EXPOSURE), Ping MCU+sensor; then READY
-        async command SETUP_CAMERA hook
+        @ Ping the camera; reply counters and uptime go to events and telemetry
+        async command PING(pingType: PingType) opcode 0 hook
 
-        @ Set Mode Sleep; the component returns to NOT_SETUP. Accepted when not set up
-        async command SLEEP hook
+        @ Capture an image into a slot, optionally the test pattern (in HD only SLOT_0, the camera fills slots 0..3).
+        @ Sends Set Mode when the camera is not known to be in `mode`, then Set Exposure, then Capture; Capture is sent
+        @ only after a reply reporting `mode`. exposure is in steps of 89.5 us, EXPOSURE_MIN..EXPOSURE_MAX
+        async command CAPTURE(slot: Slot, mode: CaptureMode, exposure: U16, testPattern: TestPattern) opcode 1 hook
 
-        @ Ping the camera; reply counters and uptime go to events and telemetry. Accepted when not set up
-        async command PING(pingType: PingType) hook
-
-        @ Capture an image into a slot, optionally the test pattern (needs READY; in HD only SLOT_0, the camera fills slots 0..3).
-        @ The ACK carries no payload (datasheet §7.4.5 response figure); CaptureComplete echoes the slot argument and the
-        @ reply mode and reports the Exposure channel value. Sent only while READY (REQ-036)
-        async command CAPTURE(slot: Slot, testPattern: TestPattern) hook
-
-        @ Download an image into one Image data product (needs READY): 480 (FULL) or 48 (PREVIEW) line requests in order
-        @ of the commanded slot, or of slots 0, 1, 2, 3 in HD (slot must be SLOT_0); the header mode is the first reply's mode byte.
+        @ Download an image into one Image data product: 480 (FULL) or 48 (PREVIEW) line requests in order of the
+        @ commanded slot, or of slots 0, 1, 2, 3 when mode is HD (slot must be SLOT_0). mode is the mode the image was
+        @ captured in; it is not checked against the camera, whose Download does not depend on its mode.
         @ priority is set on the product at allocation: 1..2^32-1 as commanded (lower is sent first by Svc.DpCatalog),
         @ 0 selects KissCamConfig.IMAGE_DP_PRIORITY
-        async command DOWNLOAD(slot: Slot, resolution: Resolution, $priority: FwDpPriorityType) hook
+        async command DOWNLOAD(slot: Slot, mode: CaptureMode, resolution: Resolution, $priority: FwDpPriorityType) \
+            opcode 2 hook
 
         @ Stop the download in progress after the pending line; the lines received are still delivered (ACTIVITY_HI)
-        async command DOWNLOAD_ABORT hook
+        async command DOWNLOAD_ABORT opcode 3 hook
 
-        @ Read a 16-bit image sensor register (needs READY)
-        async command READ_REGISTER(address: U16) hook
+        @ Read a 16-bit image sensor register
+        async command READ_REGISTER(address: U16) opcode 4 hook
+
+        @ Command the camera mode (Set Mode). A mode change resets the image sensor registers, exposure included.
+        @ Clears the FrameDiscarded and QueueOverflow throttles
+        async command SET_MODE(mode: Mode) opcode 5 hook
+
+        @ Write a 16-bit image sensor register; address and value are sent as given. The vendor warns that incorrect
+        @ register settings can permanently damage the camera (datasheet 7.4.8). A later mode change resets the registers
+        async command WRITE_REGISTER(address: U16, value: U16) opcode 6 hook
 
         # ----------------------------------------------------------------------
         # Events
         # ----------------------------------------------------------------------
 
-        @ SETUP_CAMERA accepted; exchanges begin
-        event SetupStarted severity activity low format "Camera set-up started"
-
-        @ Every set-up exchange succeeded; settings applied
-        event SetupComplete(mode: CaptureMode, exposure: U16) severity activity high \
-            format "Camera set-up complete: mode {} exposure {}"
-
-        @ A set-up exchange failed; the component is NOT_SETUP
-        event SetupFailed(step: SetupStep, cause: FailCause) severity warning high \
-            format "Camera set-up failed at {}: {}; component NOT_SETUP"
-
-        @ A Table 1 setting was acknowledged by the camera
-        event SettingApplied(setting: Setting, value: U16) severity activity high \
-            format "Camera setting {} applied: {}"
-
-        @ A parameter value outside its Table 1 range was refused before any camera frame; the applied value stands
-        event SettingRejected(setting: Setting, value: U16, min: U16, max: U16) severity warning low \
-            format "Camera setting {} value {} rejected: range {}..{}"
-
-        @ A parameter push outside set-up failed; the component is NOT_SETUP
-        event SettingPushFailed(setting: Setting, cause: FailCause) severity warning high \
-            format "Camera setting {} push failed: {}; component NOT_SETUP"
-
-        @ Set Mode Sleep acknowledged; the component is NOT_SETUP
-        event SleepEntered severity activity high format "Camera in Sleep; component NOT_SETUP"
-
         @ Ping reply
         event PingReply(pingType: PingType, validCmds: U8, invalidCmds: U8, uptime: U16) severity activity low \
             format "Camera ping {}: {} valid, {} invalid commands, uptime {} s"
 
-        @ Capture acknowledged; exposure = the Exposure channel value (the last exposure the camera acknowledged; the ACK carries none)
+        @ Capture acknowledged: exposure as commanded and acknowledged by Set Exposure (the Capture ACK carries none), mode from the reply
         event CaptureComplete(slot: Slot, testPattern: TestPattern, exposure: U16, mode: Mode) severity activity high \
             format "Captured slot {} (test pattern {}) at exposure {} in mode {}"
 
-        @ First line reply received: imageMode = its mode byte, ImageHeader record written (product allocated at the command)
+        @ First line reply received: imageMode = the DOWNLOAD mode argument, ImageHeader record written (product allocated at the command)
         event DownloadStarted(slot: Slot, imageMode: Mode, resolution: Resolution, lines: U16) severity activity low \
             format "Download of slot {} ({} image) at {} started: {} lines"
 
@@ -178,7 +144,7 @@ module KissCam {
         event RegisterRead(address: U16, value: U16) severity activity high \
             format "Register 0x{x} = {}"
 
-        @ A ground command was rejected: NOT_READY, BUSY, NO_DOWNLOAD, HD_SLOT (response EXECUTION_ERROR, or BUSY for cause BUSY)
+        @ A ground command was rejected: BUSY, NO_DOWNLOAD, HD_SLOT (response EXECUTION_ERROR, or BUSY for cause BUSY)
         event CommandRejected(operation: Operation, cause: RejectCause) severity warning low \
             format "{} rejected: {}"
 
@@ -190,17 +156,19 @@ module KissCam {
         event ReplyTimeout(operation: Operation, cmdByte: U8) severity warning high \
             format "Camera reply timeout during {} (command 0x{x})"
 
-        @ Received bytes discarded; throttled, SETUP_CAMERA clears the throttle
+        @ Received bytes discarded; throttled, SET_MODE clears the throttle
         event FrameDiscarded(cause: DiscardCause, bytes: U32, head: FrameHead) severity warning low \
             format "Discarded {} bytes: {} head {}" throttle 10
 
-        @ The camera's 21-byte power-on line (SDD Table 4 POWER_ON_LINE) arrived while READY or SETTING_UP: the camera restarted
-        @ in Sleep; the operation in progress (NONE when idle) failed with CAMERA_RESTART and the component is NOT_SETUP
+        @ The camera's 21-byte power-on line (SDD Table 4 POWER_ON_LINE) arrived during an operation: the camera
+        @ restarted in Sleep and the operation failed with CAMERA_RESTART
         event CameraRestarted(operation: Operation) severity warning high \
-            format "Camera power-on line received during {}; component NOT_SETUP"
-        @ The camera reported a mode other than the commanded one while READY
+            format "Camera power-on line received during {}; camera in Sleep"
+
+        @ A reply reported a mode other than the expected one; the operation failed and the reported mode is now expected.
+        @ commanded is the mode that was expected
         event ModeMismatch(commanded: Mode, reported: Mode) severity warning high \
-            format "Camera mode {} expected, {} reported; component NOT_SETUP"
+            format "Camera mode {} expected, {} reported"
 
         @ The UART driver refused a command frame
         event SendFailed(operation: Operation, status: Drv.ByteStreamStatus) severity warning high \
@@ -210,21 +178,38 @@ module KissCam {
         event ProductAllocationFailed(bytes: U32) severity warning high \
             format "Image data product allocation of {} bytes failed"
 
-        @ Queue-full drops since the last tick, reported from the component thread; SETUP_CAMERA clears the throttle
+        @ Queue-full drops since the last tick, reported from the component thread; SET_MODE clears the throttle
         event QueueOverflow(source: QueueInput, dropped: U32) severity warning high \
             format "Queue full: {} dropped {} times" throttle 10
+
+        @ Set Mode acknowledged (SET_MODE, or CAPTURE when the camera was not known to be in the requested mode)
+        event ModeSet(mode: Mode) severity activity high format "Camera mode set to {}"
+
+        @ Write Register acknowledged
+        event RegisterWritten(address: U16, value: U16) severity activity high \
+            format "Register 0x{x} written: {}"
+
+        @ Set Mode acknowledged after a register write: the image sensor registers were reset (datasheet 6.2)
+        event RegisterWritesLost(mode: Mode) severity warning low \
+            format "Camera mode set to {}: earlier register writes are lost"
+
+        @ A CAPTURE exposure outside EXPOSURE_MIN..EXPOSURE_MAX was refused before any camera frame
+        event ExposureRejected(value: U16, min: U16, max: U16) severity warning low \
+            format "Exposure {} rejected: range {}..{}"
+
+        @ The camera's power-on line arrived with no operation in progress: the camera is in Sleep
+        event CameraPoweredOn severity activity high format "Camera power-on line received; camera in Sleep"
 
         # ----------------------------------------------------------------------
         # Telemetry (SDD Table 3)
         # ----------------------------------------------------------------------
 
-        @ Component set-up state
-        telemetry SetupState: SetupState
         @ Operation in progress; NONE when idle
         telemetry CurrentOperation: Operation
         @ Camera mode from the mode byte of the last reply
         telemetry CameraMode: Mode
-        @ EXPOSURE value the camera acknowledged, or the exposure of the last Capture reply (steps of 89.5 us)
+        @ Exposure of the last CAPTURE whose Set Exposure the camera acknowledged (steps of 89.5 us); a later mode change
+        @ or camera restart resets the camera's exposure without changing this channel
         telemetry Exposure: U16
         @ Camera uptime from the last Ping reply (s, rolls over at 65536)
         telemetry CameraUptime: U16 format "{} s"
@@ -254,5 +239,7 @@ module KissCam {
         telemetry ProductsSent: U32
         @ Inputs dropped by queue-full hooks (since boot): sum of the per-source mutex-guarded counts, read on the run tick
         telemetry QueueOverflows: U32
+        @ Last Write Register the camera acknowledged
+        telemetry RegisterWritten: RegisterValue
     }
 }
