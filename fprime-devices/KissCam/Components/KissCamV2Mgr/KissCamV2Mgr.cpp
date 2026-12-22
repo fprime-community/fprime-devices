@@ -286,6 +286,7 @@ void KissCamV2Mgr::SET_MODE_cmdHandler(FwOpcodeType opCode, U32 cmdSeq, const Ki
     }
     this->log_WARNING_LO_FrameDiscarded_ThrottleClear();
     this->log_WARNING_HI_QueueOverflow_ThrottleClear();
+    this->log_ACTIVITY_HI_CameraPoweredOn_ThrottleClear();
     this->startExchange(CMD_SET_MODE, static_cast<U8>(mode.e), 0, 0, 0);
 }
 
@@ -740,6 +741,11 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
     }
     const bool mismatch = this->checkReplyMode(reported);
     if (mismatch) {
+        if ((cmd == CMD_WRITE_REGISTER) && (reported != Mode::SLEEP)) {
+            // the camera acknowledged the write: the register holds it although the command fails. Not in Sleep,
+            // where the image sensor is held in reset
+            this->registerWritten();
+        }
         this->exchangeFailed(FailCause::MODE_MISMATCH, false);
         return;
     }
@@ -747,6 +753,15 @@ void KissCamV2Mgr::processReply(const U8* frame, FwSizeType size) {
     this->tlmWrite_Exchanges(this->m_exchanges);
     this->m_pendingCmd = 0;
     this->handleReply(cmd, reported, payload, length);
+}
+
+void KissCamV2Mgr::registerWritten() {
+    // the ACK carries no payload: address and value are those sent
+    const U16 address = readU16(&this->m_pendingParams[0]);
+    const U16 value = readU16(&this->m_pendingParams[2]);
+    this->m_registersWritten = true;
+    this->log_ACTIVITY_HI_RegisterWritten(address, value);
+    this->tlmWrite_RegisterWritten(RegisterValue(address, value));
 }
 
 void KissCamV2Mgr::registerWritesLost(Mode::T mode) {
@@ -812,12 +827,7 @@ void KissCamV2Mgr::handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 
             break;
         }
         case CMD_WRITE_REGISTER: {
-            // the ACK carries no payload: address and value are those sent
-            const U16 address = readU16(&this->m_pendingParams[0]);
-            const U16 value = readU16(&this->m_pendingParams[2]);
-            this->m_registersWritten = true;
-            this->log_ACTIVITY_HI_RegisterWritten(address, value);
-            this->tlmWrite_RegisterWritten(RegisterValue(address, value));
+            this->registerWritten();
             this->respond(Fw::CmdResponse::OK);
             this->endOperation();
             break;

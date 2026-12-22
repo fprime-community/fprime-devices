@@ -1404,6 +1404,15 @@ void KissCamV2MgrTester::testPowerOnBanner() {
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 1, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
               Operation::NONE);
+    // CameraPoweredOn is throttled; SET_MODE clears the throttle
+    this->setMode(MODE_SD);
+    for (U32 i = 0; i < 7; i++) {
+        this->powerOnLine();
+    }
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(5);
+    this->setMode(MODE_SD);
+    this->powerOnLine();
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(1);
     // mid-capture: no further frame
     this->clearHistory();
     this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 2);
@@ -1529,11 +1538,35 @@ void KissCamV2MgrTester::testModeMismatch() {
         }
         ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::ZOOM);
         ASSERT_EVENTS_RegisterRead_SIZE(0);
-        ASSERT_EVENTS_RegisterWritten_SIZE(0);
+        // the write the camera acknowledged is recorded although the command fails
+        ASSERT_EVENTS_RegisterWritten_SIZE(i);
         ASSERT_CMD_RESPONSE(
             0, cmds[i] == CMD_READ_REGISTER ? KissCamV2Mgr::OPCODE_READ_REGISTER : KissCamV2Mgr::OPCODE_WRITE_REGISTER,
             4, Fw::CmdResponse::EXECUTION_ERROR);
     }
+    ASSERT_EVENTS_RegisterWritten(0, 0x3012, 1);
+    ASSERT_TLM_RegisterWritten(0, RegisterValue(0x3012, 1));
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
+    // ... so the next Set Mode reports it lost
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 7, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_SD);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::SD);
+    // acknowledged in Sleep, where the sensor is held in reset: not recorded
+    this->clearHistory();
+    this->sendCmd_WRITE_REGISTER(0, 8, 0x3012, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
+    ASSERT_EVENTS_RegisterWritten_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_WRITE_REGISTER, 8, Fw::CmdResponse::EXECUTION_ERROR);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 9, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_SD);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
     // a line reply in another mode ends the download
     this->setMode(MODE_SD);
     this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 5);

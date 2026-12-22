@@ -112,7 +112,7 @@ module KissCam {
         async command READ_REGISTER(address: U16) opcode 4 hook
 
         @ Command the camera mode (Set Mode). A mode change resets the image sensor registers, exposure included.
-        @ Clears the FrameDiscarded and QueueOverflow throttles
+        @ Clears the FrameDiscarded, QueueOverflow and CameraPoweredOn throttles
         async command SET_MODE(mode: Mode) opcode 5 hook
 
         @ Write a 16-bit image sensor register; address and value are sent as given. The vendor warns that incorrect
@@ -214,8 +214,10 @@ module KissCam {
         event ExposureRejected(value: U16, min: U16, max: U16) severity warning low \
             format "Exposure {} rejected: range {}..{}"
 
-        @ The camera's power-on line arrived with no operation in progress: the camera is in Sleep
-        event CameraPoweredOn severity activity high format "Camera power-on line received; camera in Sleep"
+        @ The camera's power-on line arrived with no operation in progress: the camera is in Sleep; throttled,
+        @ SET_MODE clears the throttle
+        event CameraPoweredOn severity activity high format "Camera power-on line received; camera in Sleep" \
+            throttle 5
 
         # ----------------------------------------------------------------------
         # Telemetry (SDD Table 3)

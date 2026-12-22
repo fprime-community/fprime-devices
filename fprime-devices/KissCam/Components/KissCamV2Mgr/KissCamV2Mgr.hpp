@@ -213,6 +213,9 @@ class KissCamV2Mgr final : public KissCamV2MgrComponentBase {
     //! Set Mode: called when the camera's registers were reset or may have been
     void registerWritesLost(Mode::T mode);
 
+    //! Record the Write Register in progress as acknowledged: flag, RegisterWritten event and channel
+    void registerWritten();
+
     //! Decode the validated reply to command `cmd` for the operation in progress
     void handleReply(U8 cmd, Mode::T reported, const U8* payload, U16 length);
 
