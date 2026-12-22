@@ -234,6 +234,13 @@ void KissCamV2Mgr::DOWNLOAD_cmdHandler(FwOpcodeType opCode,
     }
     if (priority != 0) {
         this->m_container.setPriority(priority);
+    } else {
+        Fw::ParamValid valid;
+        const FwDpPriorityType defaultPriority = this->paramGet_IMAGE_DP_PRIORITY(valid);
+        // a parameter not loaded keeps the container's default priority
+        if ((valid == Fw::ParamValid::VALID) || (valid == Fw::ParamValid::DEFAULT)) {
+            this->m_container.setPriority(defaultPriority);
+        }
     }
     this->m_downloadPhase = DL_FIRST_LINE;
     this->requestLine();
@@ -318,7 +325,12 @@ void KissCamV2Mgr::runInternal_internalInterfaceHandler() {
     // Reply timeout of the exchange in progress
     if (this->m_pendingCmd != 0) {
         this->m_ticksWaiting++;
-        if (this->m_ticksWaiting >= static_cast<U32>(KissCamConfig::REPLY_TIMEOUT_TICKS)) {
+        Fw::ParamValid valid;  // a parameter not loaded reads as 0
+        U32 timeoutTicks = this->paramGet_REPLY_TIMEOUT_TICKS(valid);
+        if (timeoutTicks == 0) {
+            timeoutTicks = static_cast<U32>(KissCamConfig::REPLY_TIMEOUT_TICKS);
+        }
+        if (this->m_ticksWaiting >= timeoutTicks) {
             this->log_WARNING_HI_ReplyTimeout(this->m_operation, this->m_pendingCmd);
             this->m_timeouts++;
             this->tlmWrite_Timeouts(this->m_timeouts);

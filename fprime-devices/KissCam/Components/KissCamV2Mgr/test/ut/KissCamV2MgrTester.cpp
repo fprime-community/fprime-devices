@@ -965,6 +965,11 @@ void KissCamV2MgrTester::testDownloadPriority() {
     this->downloadPreviewAtPriority(1, 1, 2);
     this->downloadPreviewAtPriority(0xFFFFFFFF, 0xFFFFFFFF, 3);
     this->downloadPreviewAtPriority(0, static_cast<FwDpPriorityType>(KissCamConfig::IMAGE_DP_PRIORITY), 4);
+    // priority 0 selects the IMAGE_DP_PRIORITY parameter; a non-zero argument still wins
+    this->paramSet_IMAGE_DP_PRIORITY(33, Fw::ParamValid::VALID);
+    this->component.loadParameters();
+    this->downloadPreviewAtPriority(0, 33, 5);
+    this->downloadPreviewAtPriority(7, 7, 6);
 }
 
 void KissCamV2MgrTester::testDownloadLineRetryAndFail() {
@@ -1148,8 +1153,43 @@ void KissCamV2MgrTester::testReplyTimeoutTicks() {
     this->sendCmd_PING(0, 4, PingType::MCU);
     this->dispatch();
     this->pingReply(1, 0, 1);
+    // the REPLY_TIMEOUT_TICKS parameter replaces the default, also for an exchange already waiting
+    this->clearHistory();
+    this->paramSet_REPLY_TIMEOUT_TICKS(3, Fw::ParamValid::VALID);
+    this->component.loadParameters();
+    this->sendCmd_PING(0, 5, PingType::MCU);
+    this->dispatch();
+    this->tick(2);
+    ASSERT_EVENTS_ReplyTimeout_SIZE(0);
+    this->tick();
+    ASSERT_EVENTS_ReplyTimeout_SIZE(1);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 5, Fw::CmdResponse::EXECUTION_ERROR);
+    this->clearHistory();
+    this->sendCmd_PING(0, 6, PingType::MCU);
+    this->dispatch();
+    this->tick(2);
+    this->paramSet_REPLY_TIMEOUT_TICKS(2 * KissCamConfig::REPLY_TIMEOUT_TICKS, Fw::ParamValid::VALID);
+    this->component.loadParameters();
+    this->tick(2 * KissCamConfig::REPLY_TIMEOUT_TICKS - 3);
+    ASSERT_EVENTS_ReplyTimeout_SIZE(0);
+    this->tick();
+    ASSERT_EVENTS_ReplyTimeout_SIZE(1);
+    // 0 selects the default
+    this->clearHistory();
+    this->paramSet_REPLY_TIMEOUT_TICKS(0, Fw::ParamValid::VALID);
+    this->component.loadParameters();
+    this->sendCmd_PING(0, 7, PingType::MCU);
+    this->dispatch();
+    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS - 1);
+    ASSERT_EVENTS_ReplyTimeout_SIZE(0);
+    this->tick();
+    ASSERT_EVENTS_ReplyTimeout_SIZE(1);
+    this->clearHistory();
+    this->sendCmd_PING(0, 8, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1);
     ASSERT_EVENTS_FrameDiscarded_SIZE(0);
-    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 4, Fw::CmdResponse::OK);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_PING, 8, Fw::CmdResponse::OK);
     // a fragment received while idle is discarded when the next exchange starts
     this->clearHistory();
     this->receive(partial, sizeof partial, Drv::ByteStreamStatus::OP_OK);
