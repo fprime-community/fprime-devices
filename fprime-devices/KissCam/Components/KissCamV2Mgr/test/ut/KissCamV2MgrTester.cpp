@@ -976,6 +976,7 @@ void KissCamV2MgrTester::testDownloadPriority() {
     this->downloadPreviewAtPriority(0, 33, 5);
     this->downloadPreviewAtPriority(7, 7, 6);
     // the parameter set by command
+    this->clearHistory();
     this->paramSet_IMAGE_DP_PRIORITY(44, Fw::ParamValid::VALID);
     this->paramSend_IMAGE_DP_PRIORITY(0, 20);
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_IMAGE_DP_PRIORITY_SET, 20, Fw::CmdResponse::OK);
