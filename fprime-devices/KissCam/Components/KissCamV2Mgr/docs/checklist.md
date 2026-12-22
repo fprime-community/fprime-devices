@@ -3,11 +3,11 @@
 **Component Name:** KissCamV2Mgr  
 **Component Owner:** _[Owner Name]_  
 **Component Contributors:** _[Contributor Names]_  
-**Review Date:** 2026-12-21  
+**Review Date:** 2026-12-22  
 **Checklist Version:** 1.2.0
 
-_Pre-filled by fprime-auto-checklist 0.5.0 for `lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr` at `35dd817604b2`. 🟢 YES 66, 🟠 NO 1, ⚪ N/A 5, 🔵 REVIEW 0, ⚫ UNCHECKED 1._
-_Section fingerprints (inputs each section judges): 1=ea9b6a46f412 2=dad6b939f3e9 3=3669f3a15487 4=3ed6be5db818 5=d6a247559dea_
+_Pre-filled by fprime-auto-checklist 0.5.0 for `lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr` at `36a5c6cdd82f`. 🟢 YES 66, 🟠 NO 1, ⚪ N/A 5, 🔵 REVIEW 0, ⚫ UNCHECKED 1._
+_Section fingerprints (inputs each section judges): 1=8bff930b6d2d 2=743b551a20e1 3=2882620b58df 4=07234301ee62 5=b053f766e22b_
 _Stage: **implementation** (implementation and unit test); sections due: 1, 2, 3, 4_
 
 ## Status Legend
@@ -35,99 +35,99 @@ _clang-tidy: 45 rules run; 0 finding(s) in autocoded files were set aside (autoc
 
 | # | Item | Status | Notes |
 |---|------|--------|-------|
-| 1.1 | Do requirements exist in the component SDD that define the component's expected operational behaviors? | 🟢 YES @35dd817604b2 by review |  |
-| 1.2 | Do requirements exist in the component SDD that define input data expected to be received and handled by the component? | 🟢 YES @35dd817604b2 by review |  |
-| 1.3 | Do requirements exist in the component SDD that define output data expected to be produced by the component? | 🟢 YES @35dd817604b2 by review |  |
-| 1.4 | Do requirements exist in the component SDD for all relevant memory usage constraints for the component? | 🟢 YES @35dd817604b2 by review |  |
-| 1.5 | Do requirements exist in the component SDD for all relevant hardware I/O usage constraints for the component? | 🟢 YES @35dd817604b2 by review |  |
-| 1.6 | Do requirements exist in the component SDD for all relevant runtime performance constraints for the component? | 🟢 YES @35dd817604b2 by review |  |
-| 1.7 | Does every requirement specify a verification method? | 🟢 YES @35dd817604b2 | R8 pass (31 requirement(s) checked) |
-| 1.8 | Are there any relevant external interface or functional requirements documented elsewhere such as ICDs/FDDs? If so, please specify in notes. | 🟢 YES @35dd817604b2 | D9 pass (no External References table; cited inline: datasheet 2000) |
+| 1.1 | Do requirements exist in the component SDD that define the component's expected operational behaviors? | 🟢 YES @36a5c6cdd82f by review |  |
+| 1.2 | Do requirements exist in the component SDD that define input data expected to be received and handled by the component? | 🟢 YES @36a5c6cdd82f by review |  |
+| 1.3 | Do requirements exist in the component SDD that define output data expected to be produced by the component? | 🟢 YES @36a5c6cdd82f by review |  |
+| 1.4 | Do requirements exist in the component SDD for all relevant memory usage constraints for the component? | 🟢 YES @36a5c6cdd82f by review |  |
+| 1.5 | Do requirements exist in the component SDD for all relevant hardware I/O usage constraints for the component? | 🟢 YES @36a5c6cdd82f by review |  |
+| 1.6 | Do requirements exist in the component SDD for all relevant runtime performance constraints for the component? | 🟢 YES @36a5c6cdd82f by review |  |
+| 1.7 | Does every requirement specify a verification method? | 🟢 YES @36a5c6cdd82f | R8 pass (31 requirement(s) checked) |
+| 1.8 | Are there any relevant external interface or functional requirements documented elsewhere such as ICDs/FDDs? If so, please specify in notes. | 🟢 YES @36a5c6cdd82f | D9 pass (no External References table; cited inline: datasheet 2000) |
 
 ## 2. Design
 
 | # | Item | Status | Notes |
 |---|------|--------|-------|
-| 2.1 | Is the high level component functionality documented/described in the SDD? | 🟢 YES @35dd817604b2 | SDD pass (tier platinum) |
-| 2.2 | Is the component block diagram documented in the SDD and consistent with the FPP model? | 🟢 YES @35dd817604b2 | D9 pass (no External References table; cited inline: datasheet 2000) |
-| 2.3 | Is the component port table documented in the SDD and consistent with the FPP model? | 🟢 YES @35dd817604b2 | D7 pass (7 port(s) checked) |
-| 2.4 | Are the component input port behaviors described in the SDD? | 🟢 YES @35dd817604b2 | D10 pass (4 input port(s) checked) |
-| 2.5 | Are the component input port handlers defined? | 🟢 YES @35dd817604b2 | D1 pass (4 input port(s) checked) |
-| 2.6 | Are the component command handlers defined? | 🟢 YES @35dd817604b2 | D2 pass (7 command(s) checked) |
-| 2.7 | Are the component sequence diagrams documented? | 🟢 YES @35dd817604b2 | D9 pass (no External References table; cited inline: datasheet 2000) |
-| 2.8 | Are component state machines and use-cases described in the SDD? | 🟢 YES @35dd817604b2 | D9 pass (no External References table; cited inline: datasheet 2000) |
-| 2.9 | Are the state machine actions defined? | ⚪ N/A @35dd817604b2 | D3: no state machines declared |
-| 2.10 | Are component commands, telemetry, events and parameters documented in the SDD (and consistent with the FPP model)? | 🟢 YES @35dd817604b2 | D8 pass (52 dictionary item(s) checked) |
-| 2.11 | Are component data products documented and consistent with the FPP model? | 🟢 YES @35dd817604b2 | D8 pass (52 dictionary item(s) checked) |
-| 2.12 | Are all data product containers assigned a default priority? | 🟢 YES @35dd817604b2 | D4 pass (1 container(s) checked) |
-| 2.13 | Does each component port in the FPP model have a known/planned use-case? | 🟢 YES @35dd817604b2 | R6 pass (7 port(s) traced against 31 requirement(s); 7 covered by companion/SDD evidence)<br>D10 pass (4 input port(s) checked) |
-| 2.14 | Are port directions and types as expected? | 🟢 YES @35dd817604b2 | D7 pass (7 port(s) checked) |
-| 2.15 | Is the component type as expected (passive, queued or active)? | 🟢 YES @35dd817604b2 | D9 pass (no External References table; cited inline: datasheet 2000) |
-| 2.16 | Are all the component requirements mapped to design description and/or artifacts? | 🟢 YES @35dd817604b2 | D5 pass (31 requirement(s) checked) |
-| 2.17 | Does the component FPP compile and generate auto-code? | 🟢 YES @35dd817604b2 | D6 pass (1 FPP file(s) checked) |
+| 2.1 | Is the high level component functionality documented/described in the SDD? | 🟢 YES @36a5c6cdd82f | SDD pass (tier platinum) |
+| 2.2 | Is the component block diagram documented in the SDD and consistent with the FPP model? | 🟢 YES @36a5c6cdd82f | D9 pass (no External References table; cited inline: datasheet 2000) |
+| 2.3 | Is the component port table documented in the SDD and consistent with the FPP model? | 🟢 YES @36a5c6cdd82f | D7 pass (7 port(s) checked) |
+| 2.4 | Are the component input port behaviors described in the SDD? | 🟢 YES @36a5c6cdd82f | D10 pass (4 input port(s) checked) |
+| 2.5 | Are the component input port handlers defined? | 🟢 YES @36a5c6cdd82f | D1 pass (4 input port(s) checked) |
+| 2.6 | Are the component command handlers defined? | 🟢 YES @36a5c6cdd82f | D2 pass (7 command(s) checked) |
+| 2.7 | Are the component sequence diagrams documented? | 🟢 YES @36a5c6cdd82f | D9 pass (no External References table; cited inline: datasheet 2000) |
+| 2.8 | Are component state machines and use-cases described in the SDD? | 🟢 YES @36a5c6cdd82f | D9 pass (no External References table; cited inline: datasheet 2000) |
+| 2.9 | Are the state machine actions defined? | ⚪ N/A @36a5c6cdd82f | D3: no state machines declared |
+| 2.10 | Are component commands, telemetry, events and parameters documented in the SDD (and consistent with the FPP model)? | 🟢 YES @36a5c6cdd82f | D8 pass (52 dictionary item(s) checked) |
+| 2.11 | Are component data products documented and consistent with the FPP model? | 🟢 YES @36a5c6cdd82f | D8 pass (52 dictionary item(s) checked) |
+| 2.12 | Are all data product containers assigned a default priority? | 🟢 YES @36a5c6cdd82f | D4 pass (1 container(s) checked) |
+| 2.13 | Does each component port in the FPP model have a known/planned use-case? | 🟢 YES @36a5c6cdd82f | R6 pass (7 port(s) traced against 31 requirement(s); 7 covered by companion/SDD evidence)<br>D10 pass (4 input port(s) checked) |
+| 2.14 | Are port directions and types as expected? | 🟢 YES @36a5c6cdd82f | D7 pass (7 port(s) checked) |
+| 2.15 | Is the component type as expected (passive, queued or active)? | 🟢 YES @36a5c6cdd82f | D9 pass (no External References table; cited inline: datasheet 2000) |
+| 2.16 | Are all the component requirements mapped to design description and/or artifacts? | 🟢 YES @36a5c6cdd82f | D5 pass (31 requirement(s) checked) |
+| 2.17 | Does the component FPP compile and generate auto-code? | 🟢 YES @36a5c6cdd82f | D6 pass (1 FPP file(s) checked) |
 
 ## 3. Implementation
 
 | # | Item | Status | Notes |
 |---|------|--------|-------|
-| 3.1 | Are all component source dependencies listed in the CMakeLists.txt file for the component? | 🟢 YES @35dd817604b2 | I1 pass (1 dependency module(s) checked; 1 provided by FPP/implicit framework dependencies) |
-| 3.2 | Does the component compile without warnings for all required targets? | 🟢 YES @35dd817604b2 | I2 pass (1 target(s) built) |
-| 3.3 | Are all loops properly terminated/bounded? | 🟢 YES @35dd817604b2 | `cpp/fprime/jpl-c/loop-bounds` 0 findings |
-| 3.4 | Has gating been provided for any potential cyclic error/status messages (e.g. log messages, events)? | 🟢 YES @35dd817604b2 | `cpp/fprime/unthrottled-cyclic-event` 0 findings |
-| 3.5 | Do all switch statements have a break after each case and terminate with a default case? | 🟢 YES @35dd817604b2 | `cpp/fprime/switch-default` 0 findings<br>`cpp/fprime/switch-case-fallthrough` 0 findings |
-| 3.6 | Verify all non-empty case statements that fall through to the following case statement are explicitly commented as such | 🟢 YES @35dd817604b2 | `cpp/fprime/switch-case-fallthrough` 0 findings |
-| 3.7 | Are all variables locally defined unless global or specific visibility is required? | 🟢 YES @35dd817604b2 | `cpp/fprime/global-mutable-variable` 0 findings |
-| 3.8 | Are all class members defined appropriately using private, public and protected keywords? | 🟢 YES @35dd817604b2 | `cpp/fprime/public-data-member` 0 findings |
-| 3.9 | Verify that no floating point expressions are tested for equality/inequality | 🟢 YES @35dd817604b2 | `cpp/fprime/float-equality` 0 findings |
-| 3.10 | Is the precision of floating point numbers sufficient to ensure accuracy and floating-point equivalence is evaluated with margin (i.e. safe floating-point usage), and is not used in a loop control? | 🟢 YES @35dd817604b2 | `cpp/fprime/float-narrowing` 0 findings<br>`cpp/fprime/float-loop-control` 0 findings<br>`cpp/fprime/float-equality` 0 findings |
-| 3.11 | Are all variables initialized before use? | 🟢 YES @35dd817604b2 | `cpp/fprime/uninitialized-member` 0 findings<br>`cpp/uninitialized-local` 0 findings |
-| 3.12 | Are the priorities of all data products produced by the component configurable via command(s) or parameter(s)? | 🟢 YES @35dd817604b2 | I3 pass (1 container(s) checked against 9 command(s)/parameter(s)) |
-| 3.13 | Are all commands acknowledged with success/failure? | 🟢 YES @35dd817604b2 | `cpp/fprime/command-response` 0 findings |
-| 3.14 | Do all validation failure cases for port and command handlers include a return statement to avoid unintended code execution beyond validation failures? | 🟢 YES @35dd817604b2 | `cpp/fprime/validation-failure-return` 0 findings |
-| 3.15 | Are all internal port interfaces invoked via the auto-coded internal port invoke() function? | 🟢 YES @35dd817604b2 | `cpp/fprime/internal-port-invoke` 0 findings |
-| 3.16 | All pointer arguments to functions are checked to be not nullptr using FW_ASSERT | 🟢 YES @35dd817604b2 | `cpp/fprime/checking-parameter-values` 0 findings |
-| 3.17 | Assumptions on software state are validated using FW_ASSERT. | 🟢 YES @35dd817604b2 overridden by reviewer | `cpp/fprime/jpl-c/use-of-assertions-density` lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.cpp:135 All functions of more than 10 lines should have at least one assertion, unless they handle errors by returning a status enum or bool, or by emitting a WARNING/FATAL event.<br>`cpp/fprime/jpl-c/use-of-assertions-density` lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.cpp:172 All functions of more than 10 lines should have at least one assertion, unless they handle errors by returning a status enum or bool, or by emitting a WARNING/FATAL event.<br>`cpp/fprime/jpl-c/use-of-assertions-density` lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.cpp:958 All functions of more than 10 lines should have at least one assertion, unless they handle errors by returning a status enum or bool, or by emitting a WARNING/FATAL event.<br>Remaining density sites (drvReceiveIn_handler, CAPTURE_cmdHandler, writeCounterChannels) carry no software-state assumption to assert: they handle untrusted driver bytes and command arguments with conditionals and write telemetry; state assumptions elsewhere are FW_ASSERTed |
-| 3.18 | Assertions shall not be used to validate state that could be dependent on hardware or user input. | 🟢 YES @35dd817604b2 | `cpp/fprime/assert-on-untrusted-input` 0 findings |
-| 3.19 | Verify all ISR code is free of floating point operations | 🟢 YES @35dd817604b2 | `cpp/fprime/no-float-in-isr` 0 findings |
-| 3.20 | Has the ISR code been optimized to minimize length/execution time? | 🟢 YES @35dd817604b2 | `cpp/fprime/isr-complexity` 0 findings |
-| 3.21 | Verify any software state that's expected upon receive of an interrupt is configured prior to enabling/setting conditions that would allow the interrupt to trigger. | ⚪ N/A @35dd817604b2 by review | no interrupt handlers: the component is driven by Drv.ByteStreamDriver ports and the scheduler tick (no *_isr/*irq* functions in KissCamV2Mgr.cpp/.hpp) |
-| 3.22 | Verify there are no blocking operations in ISRs | 🟢 YES @35dd817604b2 | `cpp/fprime/no-blocking-in-isr` 0 findings |
-| 3.23 | Verify any relevant interrupt enables and interrupts are cleared during initialization and re-enabled selectively as needed. | ⚪ N/A @35dd817604b2 by review | no interrupt enables: no peripheral or ISR configuration in the component (the UART is owned by the driver component) |
-| 3.24 | Are RateGroup schedule calls non-blocking? | 🟢 YES @35dd817604b2 | `cpp/fprime/no-blocking-in-sched-handler` 0 findings |
-| 3.25 | Verify no synchronous file access is done within a critical region (e.g. SchedIn) | 🟢 YES @35dd817604b2 | `cpp/fprime/no-file-access-in-critical` 0 findings |
-| 3.26 | Verify that all loops and if/else statements are compound statements (i.e. always use brackets {}) | 🟢 YES @35dd817604b2 | `cpp/fprime/compound-statements` 0 findings |
-| 3.27 | Verify that all divisions first check for small numbers (including zero) | 🟢 YES @35dd817604b2 | `cpp/fprime/division-guard` 0 findings<br>`cpp/fprime/float-division-guard` 0 findings |
-| 3.28 | Verify all array accesses are checked to be within array index bounds | 🟢 YES @35dd817604b2 | `cpp/fprime/unchecked-array-index` 0 findings<br>`cpp/fprime/checking-parameter-values` 0 findings |
-| 3.29 | Verify there are no function declarations within a function. | 🟢 YES @35dd817604b2 | `cpp/fprime/no-function-decl-in-function` 0 findings |
-| 3.30 | Verify that the three expressions in all for statements only concern flow control | 🟢 YES @35dd817604b2 | `cpp/fprime/for-header-flow-control` 0 findings |
-| 3.31 | Verify that there are no dependencies on signed integer overflow behavior | 🟢 YES @35dd817604b2 | `cpp/fprime/signed-overflow` 0 findings |
-| 3.32 | Verify return values are used or voided otherwise. | 🟢 YES @35dd817604b2 | `cpp/fprime/jpl-c/checking-return-values` 0 findings |
-| 3.33 | Verify units are incorporated into variable name, where applicable | 🟢 YES @35dd817604b2 by review |  |
-| 3.34 | Verify that all invariant numbers are in enums, static constexpr or #defines. Enums or static constexpr must be used unless #define is only way to specify constant. | 🟢 YES @35dd817604b2 | `cpp/fprime/magic-numbers` 0 findings<br>`cpp/fprime/define-constant` 0 findings |
-| 3.35 | Verify no use of printf | 🟢 YES @35dd817604b2 | `cpp/fprime/no-printf` 0 findings |
-| 3.36 | Does the component use platform independent standard data types (e.g. I32, F32 etc.) rather than primitive data types (e.g. int, float etc.)? | 🟢 YES @35dd817604b2 | `cpp/fprime/jpl-c/basic-int-types` 0 findings |
-| 3.37 | Does the component pass static analysis? | 🟢 YES @35dd817604b2 | I4 pass (3 finding(s) in module; threshold medium) |
-| 3.38 | Does the implementation address all component requirements and remains consistent with the documented design? | 🟢 YES @35dd817604b2 by review |  |
+| 3.1 | Are all component source dependencies listed in the CMakeLists.txt file for the component? | 🟢 YES @36a5c6cdd82f | I1 pass (1 dependency module(s) checked; 1 provided by FPP/implicit framework dependencies) |
+| 3.2 | Does the component compile without warnings for all required targets? | 🟢 YES @36a5c6cdd82f | I2 pass (1 target(s) built) |
+| 3.3 | Are all loops properly terminated/bounded? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/jpl-c/loop-bounds` 0 findings |
+| 3.4 | Has gating been provided for any potential cyclic error/status messages (e.g. log messages, events)? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/unthrottled-cyclic-event` 0 findings |
+| 3.5 | Do all switch statements have a break after each case and terminate with a default case? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/switch-default` 0 findings<br>`cpp/fprime/switch-case-fallthrough` 0 findings |
+| 3.6 | Verify all non-empty case statements that fall through to the following case statement are explicitly commented as such | 🟢 YES @36a5c6cdd82f | `cpp/fprime/switch-case-fallthrough` 0 findings |
+| 3.7 | Are all variables locally defined unless global or specific visibility is required? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/global-mutable-variable` 0 findings |
+| 3.8 | Are all class members defined appropriately using private, public and protected keywords? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/public-data-member` 0 findings |
+| 3.9 | Verify that no floating point expressions are tested for equality/inequality | 🟢 YES @36a5c6cdd82f | `cpp/fprime/float-equality` 0 findings |
+| 3.10 | Is the precision of floating point numbers sufficient to ensure accuracy and floating-point equivalence is evaluated with margin (i.e. safe floating-point usage), and is not used in a loop control? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/float-narrowing` 0 findings<br>`cpp/fprime/float-loop-control` 0 findings<br>`cpp/fprime/float-equality` 0 findings |
+| 3.11 | Are all variables initialized before use? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/uninitialized-member` 0 findings<br>`cpp/uninitialized-local` 0 findings |
+| 3.12 | Are the priorities of all data products produced by the component configurable via command(s) or parameter(s)? | 🟢 YES @36a5c6cdd82f | I3 pass (1 container(s) checked against 9 command(s)/parameter(s)) |
+| 3.13 | Are all commands acknowledged with success/failure? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/command-response` 0 findings |
+| 3.14 | Do all validation failure cases for port and command handlers include a return statement to avoid unintended code execution beyond validation failures? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/validation-failure-return` 0 findings |
+| 3.15 | Are all internal port interfaces invoked via the auto-coded internal port invoke() function? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/internal-port-invoke` 0 findings |
+| 3.16 | All pointer arguments to functions are checked to be not nullptr using FW_ASSERT | 🟢 YES @36a5c6cdd82f | `cpp/fprime/checking-parameter-values` 0 findings |
+| 3.17 | Assumptions on software state are validated using FW_ASSERT. | 🟢 YES @36a5c6cdd82f overridden by reviewer | `cpp/fprime/jpl-c/use-of-assertions-density` lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.cpp:135 All functions of more than 10 lines should have at least one assertion, unless they handle errors by returning a status enum or bool, or by emitting a WARNING/FATAL event.<br>`cpp/fprime/jpl-c/use-of-assertions-density` lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.cpp:172 All functions of more than 10 lines should have at least one assertion, unless they handle errors by returning a status enum or bool, or by emitting a WARNING/FATAL event.<br>`cpp/fprime/jpl-c/use-of-assertions-density` lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr/KissCamV2Mgr.cpp:969 All functions of more than 10 lines should have at least one assertion, unless they handle errors by returning a status enum or bool, or by emitting a WARNING/FATAL event.<br>Remaining density sites (drvReceiveIn_handler, CAPTURE_cmdHandler, writeCounterChannels) carry no software-state assumption to assert: they handle untrusted driver bytes and command arguments with conditionals and write telemetry; state assumptions elsewhere are FW_ASSERTed |
+| 3.18 | Assertions shall not be used to validate state that could be dependent on hardware or user input. | 🟢 YES @36a5c6cdd82f | `cpp/fprime/assert-on-untrusted-input` 0 findings |
+| 3.19 | Verify all ISR code is free of floating point operations | 🟢 YES @36a5c6cdd82f | `cpp/fprime/no-float-in-isr` 0 findings |
+| 3.20 | Has the ISR code been optimized to minimize length/execution time? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/isr-complexity` 0 findings |
+| 3.21 | Verify any software state that's expected upon receive of an interrupt is configured prior to enabling/setting conditions that would allow the interrupt to trigger. | ⚪ N/A @36a5c6cdd82f by review | no interrupt handlers: the component is driven by Drv.ByteStreamDriver ports and the scheduler tick (no *_isr/*irq* functions in KissCamV2Mgr.cpp/.hpp) |
+| 3.22 | Verify there are no blocking operations in ISRs | 🟢 YES @36a5c6cdd82f | `cpp/fprime/no-blocking-in-isr` 0 findings |
+| 3.23 | Verify any relevant interrupt enables and interrupts are cleared during initialization and re-enabled selectively as needed. | ⚪ N/A @36a5c6cdd82f by review | no interrupt enables: no peripheral or ISR configuration in the component (the UART is owned by the driver component) |
+| 3.24 | Are RateGroup schedule calls non-blocking? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/no-blocking-in-sched-handler` 0 findings |
+| 3.25 | Verify no synchronous file access is done within a critical region (e.g. SchedIn) | 🟢 YES @36a5c6cdd82f | `cpp/fprime/no-file-access-in-critical` 0 findings |
+| 3.26 | Verify that all loops and if/else statements are compound statements (i.e. always use brackets {}) | 🟢 YES @36a5c6cdd82f | `cpp/fprime/compound-statements` 0 findings |
+| 3.27 | Verify that all divisions first check for small numbers (including zero) | 🟢 YES @36a5c6cdd82f | `cpp/fprime/division-guard` 0 findings<br>`cpp/fprime/float-division-guard` 0 findings |
+| 3.28 | Verify all array accesses are checked to be within array index bounds | 🟢 YES @36a5c6cdd82f | `cpp/fprime/unchecked-array-index` 0 findings<br>`cpp/fprime/checking-parameter-values` 0 findings |
+| 3.29 | Verify there are no function declarations within a function. | 🟢 YES @36a5c6cdd82f | `cpp/fprime/no-function-decl-in-function` 0 findings |
+| 3.30 | Verify that the three expressions in all for statements only concern flow control | 🟢 YES @36a5c6cdd82f | `cpp/fprime/for-header-flow-control` 0 findings |
+| 3.31 | Verify that there are no dependencies on signed integer overflow behavior | 🟢 YES @36a5c6cdd82f | `cpp/fprime/signed-overflow` 0 findings |
+| 3.32 | Verify return values are used or voided otherwise. | 🟢 YES @36a5c6cdd82f | `cpp/fprime/jpl-c/checking-return-values` 0 findings |
+| 3.33 | Verify units are incorporated into variable name, where applicable | 🟢 YES @36a5c6cdd82f by review |  |
+| 3.34 | Verify that all invariant numbers are in enums, static constexpr or #defines. Enums or static constexpr must be used unless #define is only way to specify constant. | 🟢 YES @36a5c6cdd82f | `cpp/fprime/magic-numbers` 0 findings<br>`cpp/fprime/define-constant` 0 findings |
+| 3.35 | Verify no use of printf | 🟢 YES @36a5c6cdd82f | `cpp/fprime/no-printf` 0 findings |
+| 3.36 | Does the component use platform independent standard data types (e.g. I32, F32 etc.) rather than primitive data types (e.g. int, float etc.)? | 🟢 YES @36a5c6cdd82f | `cpp/fprime/jpl-c/basic-int-types` 0 findings |
+| 3.37 | Does the component pass static analysis? | 🟢 YES @36a5c6cdd82f | I4 pass (3 finding(s) in module; threshold medium) |
+| 3.38 | Does the implementation address all component requirements and remains consistent with the documented design? | 🟢 YES @36a5c6cdd82f by review |  |
 
 ## 4. Unit Testing
 
 | # | Item | Status | Notes |
 |---|------|--------|-------|
-| 4.1 | Have all test output/results been published? | ⚪ N/A @35dd817604b2 overridden by reviewer | U1 not run: not done yet: no published unit-test artifacts given (--artifacts-dir)<br>The repository has no CI and no unit-test artifact publication step; 31/31 pass locally at this commit |
-| 4.2 | Are all component unit test source dependencies listed in the CMakeLists.txt file for the component? | 🟢 YES @35dd817604b2 | U3 pass (1 dependency module(s) checked) |
-| 4.3 | Have input data ranges been tested for boundary conditions? | 🟢 YES @35dd817604b2 by review |  |
-| 4.4 | Do the unit tests pass a memory leak check? | 🟢 YES @35dd817604b2 | U4 pass (1 unit test executable(s) rebuilt and run directly, clean under LeakSanitizer: fprime-devices_KissCam_Components_KissCamV2Mgr_ut_exe) |
-| 4.5 | Is there sufficient code coverage? | 🟢 YES @35dd817604b2 | U5 pass (line coverage 98.81% (threshold 80.00%)) |
+| 4.1 | Have all test output/results been published? | ⚪ N/A @36a5c6cdd82f overridden by reviewer | U1 not run: not done yet: no published unit-test artifacts given (--artifacts-dir)<br>The repository has no CI and no unit-test artifact publication step; 31/31 pass locally at this commit |
+| 4.2 | Are all component unit test source dependencies listed in the CMakeLists.txt file for the component? | 🟢 YES @36a5c6cdd82f | U3 pass (1 dependency module(s) checked) |
+| 4.3 | Have input data ranges been tested for boundary conditions? | 🟢 YES @36a5c6cdd82f by review |  |
+| 4.4 | Do the unit tests pass a memory leak check? | 🟢 YES @36a5c6cdd82f | U4 pass (1 unit test executable(s) rebuilt and run directly, clean under LeakSanitizer: fprime-devices_KissCam_Components_KissCamV2Mgr_ut_exe) |
+| 4.5 | Is there sufficient code coverage? | 🟢 YES @36a5c6cdd82f | U5 pass (line coverage 98.82% (threshold 80.00%)) |
 
 ## 5. Close-Out
 
 | # | Item | Status | Notes |
 |---|------|--------|-------|
-| 5.1 | Verify no TBDs, TODOs or printfs in the code (no incomplete code). | 🟢 YES @35dd817604b2 | `cpp/fprime/incomplete-code` 0 findings<br>`cpp/fprime/no-printf` 0 findings |
-| 5.2 | Verify that component can be instantiated, connected, and compiled along with the Topology for all applicable targets. | ⚫ UNCHECKED @35dd817604b2 | C1 not run: not done yet: component 'KissCamV2Mgr' is not instantiated in any deployment in the list of CI-built deployments that could be read; not read: lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr is not inside an F Prime checkout (no directory above it holds .git, cmake/FPrime.cmake, Fw/Types), so the list of CI-built deployments does not apply |
-| 5.3 | Verify that the flight deployment with component instantiation/connections runs successfully on a hardware platform. Indicate hardware platform used for checkout in Notes. | 🟠 NO @35dd817604b2 | Human: Run the flight deployment that instantiates this component on the target hardware and record platform, deployment, commit, date, result and tester in docs/hardware-run.md (check C2 validates the record).<br>C2: hardware-run.md: Commit b0446d2bf9bb99f1271f19fb66ba3bab2279794f is not an ancestor of HEAD (record is from another line of development) |
-| 5.4 | Update the SDD to accurately reflect the final state of the component. Add any additional design detail, including any known idiosyncrasies. | 🟢 YES @35dd817604b2 | D7 pass (7 port(s) checked)<br>D8 pass (52 dictionary item(s) checked)<br>D9 pass (no External References table; cited inline: datasheet 2000)<br>SDD pass (tier platinum) |
-| 5.5 | Validate that CI passes. | ⚪ N/A @35dd817604b2 overridden by reviewer | C3 not run: not done yet: CI status not consulted (needs the repository, the commit and GITHUB_TOKEN)<br>The repository has no CI configured |
+| 5.1 | Verify no TBDs, TODOs or printfs in the code (no incomplete code). | 🟢 YES @36a5c6cdd82f | `cpp/fprime/incomplete-code` 0 findings<br>`cpp/fprime/no-printf` 0 findings |
+| 5.2 | Verify that component can be instantiated, connected, and compiled along with the Topology for all applicable targets. | ⚫ UNCHECKED @36a5c6cdd82f | C1 not run: not done yet: component 'KissCamV2Mgr' is not instantiated in any deployment in the list of CI-built deployments that could be read; not read: lib/fprime-devices/fprime-devices/KissCam/Components/KissCamV2Mgr is not inside an F Prime checkout (no directory above it holds .git, cmake/FPrime.cmake, Fw/Types), so the list of CI-built deployments does not apply |
+| 5.3 | Verify that the flight deployment with component instantiation/connections runs successfully on a hardware platform. Indicate hardware platform used for checkout in Notes. | 🟠 NO @36a5c6cdd82f | Human: Run the flight deployment that instantiates this component on the target hardware and record platform, deployment, commit, date, result and tester in docs/hardware-run.md (check C2 validates the record).<br>C2: hardware-run.md: Commit b0446d2bf9bb99f1271f19fb66ba3bab2279794f is not an ancestor of HEAD (record is from another line of development) |
+| 5.4 | Update the SDD to accurately reflect the final state of the component. Add any additional design detail, including any known idiosyncrasies. | 🟢 YES @36a5c6cdd82f | D7 pass (7 port(s) checked)<br>D8 pass (52 dictionary item(s) checked)<br>D9 pass (no External References table; cited inline: datasheet 2000)<br>SDD pass (tier platinum) |
+| 5.5 | Validate that CI passes. | ⚪ N/A @36a5c6cdd82f overridden by reviewer | C3 not run: not done yet: CI status not consulted (needs the repository, the commit and GITHUB_TOKEN)<br>The repository has no CI configured |
 
 ## Hand-off
 
