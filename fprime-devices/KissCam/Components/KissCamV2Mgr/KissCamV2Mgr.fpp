@@ -74,8 +74,9 @@ module KissCam {
         # Parameters (SDD Table 1); read when used, never sent to the camera
         # ----------------------------------------------------------------------
 
-        @ run ticks allowed for one camera reply before the exchange fails. The duration is this count times the
-        @ period of the rate group driving run (20 ticks at 10 Hz for the datasheet's 2000 ms). 0 selects the default (KissCamConfig.REPLY_TIMEOUT_TICKS)
+        @ run ticks allowed for one camera reply before the exchange fails. The wait is between this count minus one
+        @ and this count times the period of the rate group driving run (20 ticks at 10 Hz for the datasheet's
+        @ 2000 ms): the first tick may follow the frame at once. 0 selects the default (KissCamConfig.REPLY_TIMEOUT_TICKS)
         param REPLY_TIMEOUT_TICKS: U32 default KissCamConfig.REPLY_TIMEOUT_TICKS \
             set opcode 7 save opcode 8
 

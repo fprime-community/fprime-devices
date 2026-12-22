@@ -975,6 +975,11 @@ void KissCamV2MgrTester::testDownloadPriority() {
     this->component.loadParameters();
     this->downloadPreviewAtPriority(0, 33, 5);
     this->downloadPreviewAtPriority(7, 7, 6);
+    // the parameter set by command
+    this->paramSet_IMAGE_DP_PRIORITY(44, Fw::ParamValid::VALID);
+    this->paramSend_IMAGE_DP_PRIORITY(0, 20);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_IMAGE_DP_PRIORITY_PRM_SET, 20, Fw::CmdResponse::OK);
+    this->downloadPreviewAtPriority(0, 44, 7);
 }
 
 void KissCamV2MgrTester::testDownloadLineRetryAndFail() {
@@ -1176,6 +1181,17 @@ void KissCamV2MgrTester::testReplyTimeoutTicks() {
     this->paramSet_REPLY_TIMEOUT_TICKS(2 * KissCamConfig::REPLY_TIMEOUT_TICKS, Fw::ParamValid::VALID);
     this->component.loadParameters();
     this->tick(2 * KissCamConfig::REPLY_TIMEOUT_TICKS - 3);
+    ASSERT_EVENTS_ReplyTimeout_SIZE(0);
+    this->tick();
+    ASSERT_EVENTS_ReplyTimeout_SIZE(1);
+    // the parameter set by command
+    this->clearHistory();
+    this->paramSet_REPLY_TIMEOUT_TICKS(4, Fw::ParamValid::VALID);
+    this->paramSend_REPLY_TIMEOUT_TICKS(0, 20);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_REPLY_TIMEOUT_TICKS_PRM_SET, 20, Fw::CmdResponse::OK);
+    this->sendCmd_PING(0, 21, PingType::MCU);
+    this->dispatch();
+    this->tick(3);
     ASSERT_EVENTS_ReplyTimeout_SIZE(0);
     this->tick();
     ASSERT_EVENTS_ReplyTimeout_SIZE(1);

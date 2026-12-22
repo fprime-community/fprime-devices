@@ -325,9 +325,10 @@ void KissCamV2Mgr::runInternal_internalInterfaceHandler() {
     // Reply timeout of the exchange in progress
     if (this->m_pendingCmd != 0) {
         this->m_ticksWaiting++;
-        Fw::ParamValid valid;  // a parameter not loaded reads as 0
+        Fw::ParamValid valid;
         U32 timeoutTicks = this->paramGet_REPLY_TIMEOUT_TICKS(valid);
-        if (timeoutTicks == 0) {
+        const bool loaded = (valid == Fw::ParamValid::VALID) || (valid == Fw::ParamValid::DEFAULT);
+        if ((!loaded) || (timeoutTicks == 0)) {
             timeoutTicks = static_cast<U32>(KissCamConfig::REPLY_TIMEOUT_TICKS);
         }
         if (this->m_ticksWaiting >= timeoutTicks) {
