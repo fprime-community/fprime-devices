@@ -929,6 +929,11 @@ void KissCamV2MgrTester::testSlotExposureRecord() {
     this->ack(CMD_SET_EXPOSURE);
     this->ack(CMD_CAPTURE, MODE_ZOOM);
     ASSERT_EVENTS_ModeMismatch_SIZE(1);
+    // a Capture refused by an error reply stored no image, also when that reply reports another mode
+    this->sendCapture(Slot::SLOT_1, MODE_ZOOM, 300, TestPattern::OFF, 4);
+    this->ack(CMD_SET_EXPOSURE, MODE_ZOOM);
+    this->errorReply(CMD_CAPTURE, 0x04, 1, MODE_SD);
+    ASSERT_EVENTS_ModeMismatch_SIZE(2);
     // the record survives a mode change and a camera restart (the images stay in the camera)
     this->setMode(MODE_ZOOM);
     this->powerOnLine();
@@ -970,6 +975,12 @@ void KissCamV2MgrTester::testDownloadPriority() {
     this->component.loadParameters();
     this->downloadPreviewAtPriority(0, 33, 5);
     this->downloadPreviewAtPriority(7, 7, 6);
+    // the parameter set by command
+    this->clearHistory();
+    this->paramSet_IMAGE_DP_PRIORITY(44, Fw::ParamValid::VALID);
+    this->paramSend_IMAGE_DP_PRIORITY(0, 20);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_IMAGE_DP_PRIORITY_SET, 20, Fw::CmdResponse::OK);
+    this->downloadPreviewAtPriority(0, 44, 7);
 }
 
 void KissCamV2MgrTester::testDownloadLineRetryAndFail() {
@@ -1171,6 +1182,17 @@ void KissCamV2MgrTester::testReplyTimeoutTicks() {
     this->paramSet_REPLY_TIMEOUT_TICKS(2 * KissCamConfig::REPLY_TIMEOUT_TICKS, Fw::ParamValid::VALID);
     this->component.loadParameters();
     this->tick(2 * KissCamConfig::REPLY_TIMEOUT_TICKS - 3);
+    ASSERT_EVENTS_ReplyTimeout_SIZE(0);
+    this->tick();
+    ASSERT_EVENTS_ReplyTimeout_SIZE(1);
+    // the parameter set by command
+    this->clearHistory();
+    this->paramSet_REPLY_TIMEOUT_TICKS(4, Fw::ParamValid::VALID);
+    this->paramSend_REPLY_TIMEOUT_TICKS(0, 20);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_REPLY_TIMEOUT_TICKS_SET, 20, Fw::CmdResponse::OK);
+    this->sendCmd_PING(0, 21, PingType::MCU);
+    this->dispatch();
+    this->tick(3);
     ASSERT_EVENTS_ReplyTimeout_SIZE(0);
     this->tick();
     ASSERT_EVENTS_ReplyTimeout_SIZE(1);
@@ -1382,6 +1404,15 @@ void KissCamV2MgrTester::testPowerOnBanner() {
     ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_DOWNLOAD, 1, Fw::CmdResponse::EXECUTION_ERROR);
     ASSERT_EQ(this->tlmHistory_CurrentOperation->at(this->tlmHistory_CurrentOperation->size() - 1).arg,
               Operation::NONE);
+    // CameraPoweredOn is throttled; SET_MODE clears the throttle
+    this->setMode(MODE_SD);
+    for (U32 i = 0; i < 7; i++) {
+        this->powerOnLine();
+    }
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(5);
+    this->setMode(MODE_SD);
+    this->powerOnLine();
+    ASSERT_EVENTS_CameraPoweredOn_SIZE(1);
     // mid-capture: no further frame
     this->clearHistory();
     this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 2);
@@ -1507,11 +1538,35 @@ void KissCamV2MgrTester::testModeMismatch() {
         }
         ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::ZOOM);
         ASSERT_EVENTS_RegisterRead_SIZE(0);
-        ASSERT_EVENTS_RegisterWritten_SIZE(0);
+        // the write the camera acknowledged is recorded although the command fails
+        ASSERT_EVENTS_RegisterWritten_SIZE(i);
         ASSERT_CMD_RESPONSE(
             0, cmds[i] == CMD_READ_REGISTER ? KissCamV2Mgr::OPCODE_READ_REGISTER : KissCamV2Mgr::OPCODE_WRITE_REGISTER,
             4, Fw::CmdResponse::EXECUTION_ERROR);
     }
+    ASSERT_EVENTS_RegisterWritten(0, 0x3012, 1);
+    ASSERT_TLM_RegisterWritten(0, RegisterValue(0x3012, 1));
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
+    // ... so the next Set Mode reports it lost
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 7, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_SD);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::SD);
+    // acknowledged in Sleep, where the sensor is held in reset: not recorded
+    this->clearHistory();
+    this->sendCmd_WRITE_REGISTER(0, 8, 0x3012, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER, MODE_SLEEP);
+    ASSERT_EVENTS_ModeMismatch(0, Mode::SD, Mode::SLEEP);
+    ASSERT_EVENTS_RegisterWritten_SIZE(0);
+    ASSERT_CMD_RESPONSE(0, KissCamV2Mgr::OPCODE_WRITE_REGISTER, 8, Fw::CmdResponse::EXECUTION_ERROR);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 9, Mode::SD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_SD);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(0);
     // a line reply in another mode ends the download
     this->setMode(MODE_SD);
     this->startDownload(Slot::SLOT_1, MODE_SD, Resolution::PREVIEW, 5);
@@ -1686,6 +1741,40 @@ void KissCamV2MgrTester::testWriteRegister() {
     this->ack(CMD_CAPTURE, MODE_ZOOM);
     ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
     this->setMode(MODE_HD);
+
+    // a Set Mode whose outcome is unknown may have reset the registers: reported lost then, not again later
+    this->sendCmd_WRITE_REGISTER(0, 13, 0x3040, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER, MODE_HD);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 14, Mode::SD);
+    this->dispatch();
+    this->tick(KissCamConfig::REPLY_TIMEOUT_TICKS);
+    ASSERT_EVENTS_ReplyTimeout(0, Operation::SET_MODE, CMD_SET_MODE);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::SD);
+    this->sendCmd_PING(0, 15, PingType::MCU);
+    this->dispatch();
+    this->pingReply(1, 0, 1, MODE_SD);  // the mode is learned again: no mismatch
+    this->sendCapture(Slot::SLOT_0, MODE_SD, DEFAULT_EXPOSURE, TestPattern::OFF, 16);
+    ASSERT_EQ(this->m_lastFrame[1], CMD_SET_EXPOSURE);
+    this->ack(CMD_SET_EXPOSURE);
+    this->ack(CMD_CAPTURE);
+    ASSERT_EVENTS_ModeMismatch_SIZE(0);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    this->sendCmd_WRITE_REGISTER(0, 17, 0x3040, 1);
+    this->dispatch();
+    this->ack(CMD_WRITE_REGISTER);
+    this->clearHistory();
+    this->sendCmd_SET_MODE(0, 18, Mode::HD);
+    this->dispatch();
+    this->errorReply(CMD_SET_MODE, 0x03, 1, MODE_HD);  // refused, reporting the requested mode
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
+    ASSERT_EVENTS_RegisterWritesLost(0, Mode::HD);
+    this->sendCmd_SET_MODE(0, 19, Mode::HD);
+    this->dispatch();
+    this->ack(CMD_SET_MODE, MODE_HD);
+    ASSERT_EVENTS_RegisterWritesLost_SIZE(1);
 
     // the camera's power-on line resets the registers itself: the later mode change loses nothing
     this->sendCmd_WRITE_REGISTER(0, 8, 0x3040, 1);
